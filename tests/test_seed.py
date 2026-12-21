@@ -21,3 +21,12 @@ def test_nine_restaurants_are_closed(session):
 def test_allergen_masks_populated(session):
     with_allergen = session.scalar(select(func.count()).select_from(Dish).where(Dish.allergen_mask > 0))
     assert with_allergen > 0
+
+
+def test_hosted_postgres_urls_get_the_psycopg_driver():
+    from app.db import normalize_database_url as n
+
+    assert n("postgresql://u:p@host/db?sslmode=require") == "postgresql+psycopg://u:p@host/db?sslmode=require"
+    assert n("postgres://u:p@host/db") == "postgresql+psycopg://u:p@host/db"
+    assert n("postgresql+psycopg://u:p@host/db") == "postgresql+psycopg://u:p@host/db"
+    assert n("sqlite:///./twiggy.db") == "sqlite:///./twiggy.db"

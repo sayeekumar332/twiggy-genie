@@ -42,7 +42,7 @@ def user_location(session: Session, user: User) -> tuple[float, float]:
     ).one()
     if lat is None:
         raise ServiceError("INVALID_CITY", f"No restaurants in {user.city}.")
-    return lat, lng
+    return float(lat), float(lng)  # float(): some databases return Decimal for avg()
 
 
 def _travel(session: Session, user: User, restaurant: Restaurant) -> tuple[float, int]:

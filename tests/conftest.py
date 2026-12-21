@@ -1,12 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from app import auth
-from app.db import get_db
-from app.main import app
+from app.main import create_app
 from app.models import Base, User
 from app.seed import seed
 
@@ -46,10 +45,14 @@ def make_user(session):
 
 @pytest.fixture()
 def client(engine):
-    def _db():
-        with Session(engine) as s:
-            yield s
+    """REST client. The app uses the test's in-memory database."""
+    app = create_app(session_factory=sessionmaker(engine, expire_on_commit=False), engine=engine)
+    return TestClient(app)
 
-    app.dependency_overrides[get_db] = _db
-    yield TestClient(app)
-    app.dependency_overrides.clear()
+
+@pytest.fixture()
+def mcp_client(engine):
+    """Client that also runs the app lifespan, which the MCP server needs."""
+    app = create_app(session_factory=sessionmaker(engine, expire_on_commit=False), engine=engine)
+    with TestClient(app) as c:
+        yield c
