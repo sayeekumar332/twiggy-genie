@@ -17,3 +17,12 @@ def utcnow() -> datetime:
 
 def get_session() -> Session:
     return SessionLocal()
+
+
+def get_db():
+    """FastAPI dependency: one session per request."""
+    session = SessionLocal()
+    try:
+        yield session
+    finally:
+        session.close()
