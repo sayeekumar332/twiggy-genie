@@ -23,7 +23,10 @@ def seed(session: Session, data_dir: Path = DATA_DIR) -> tuple[int, int]:
     restaurants = json.loads((data_dir / "restaurants.json").read_text())
     dishes = json.loads((data_dir / "dishes.json").read_text())
 
+    # Postgres enforces the dishes -> restaurants foreign key, and the models declare no
+    # relationship() for the ORM to order inserts by. So restaurants are flushed first.
     session.add_all(Restaurant(**r) for r in restaurants)
+    session.flush()
     session.add_all(Dish(**d, allergen_mask=allergen_mask(d["allergens"])) for d in dishes)
     session.commit()
     return len(restaurants), len(dishes)
