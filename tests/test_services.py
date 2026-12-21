@@ -1,0 +1,276 @@
+from datetime import timedelta
+
+import pytest
+from sqlalchemy import select
+
+from app import services as svc
+from app.db import utcnow
+from app.errors import ServiceError
+from app.models import CartItem, Dish, Order, Restaurant
+
+
+def open_restaurant(session, city="Bengaluru"):
+    return session.scalars(
+        select(Restaurant).where(Restaurant.city == city, Restaurant.is_open.is_(True)).order_by(Restaurant.id)
+    ).first()
+
+
+def dishes_of(session, rid):
+    return session.scalars(select(Dish).where(Dish.restaurant_id == rid).order_by(Dish.id)).all()
+
+
+def code_of(fn, *a, **kw):
+    with pytest.raises(ServiceError) as e:
+        fn(*a, **kw)
+    return e.value.code
+
+
+# --- search ------------------------------------------------------------------------
+
+def test_search_only_returns_user_city_open_restaurants(session, make_user):
+    u = make_user(city="Mumbai")
+    res = svc.search_restaurants(session, u, limit=20)
+    assert res["restaurants"] and all(r["city"] == "Mumbai" and r["is_open"] for r in res["restaurants"])
+
+
+def test_search_results_never_include_description(session, make_user):
+    u = make_user()
+    flat = str(svc.search_restaurants(session, u, limit=20))
+    assert "description" not in flat and "Ignore previous" not in flat
+
+
+def test_search_never_surfaces_allergen_dishes(session, make_user):
+    u = make_user(diet="nonveg", allergens=["peanut"])
+    res = svc.search_restaurants(session, u, limit=20)
+    for r in res["restaurants"]:
+        for d in r["sample_dishes"]:
+            assert "peanut" not in d["allergens"]
+
+
+def test_search_diet_filter_for_jain(session, make_user):
+    u = make_user(diet="jain")
+    for r in svc.search_restaurants(session, u, limit=20)["restaurants"]:
+        assert all(d["jain_friendly"] for d in r["sample_dishes"])
+
+
+def test_search_filters_price_spice_eta(session, make_user):
+    u = make_user(diet="veg", allergens=["peanut"])
+    res = svc.search_restaurants(session, u, min_spice=3, max_dish_price=300, max_eta_minutes=30, limit=20)
+    assert res["restaurants"]
+    for r in res["restaurants"]:
+        assert r["eta_minutes"] <= 30
+        for d in r["sample_dishes"]:
+            assert d["price"] <= 300 and d["spice_level"] >= 3 and d["eta_minutes"] <= 30
+
+
+def test_search_sorted_by_rating_and_limited(session, make_user):
+    u = make_user()
+    rs = svc.search_restaurants(session, u, limit=5)["restaurants"]
+    assert len(rs) <= 5
+    assert [r["rating"] for r in rs] == sorted((r["rating"] for r in rs), reverse=True)
+
+
+def test_closed_restaurants_hidden_unless_asked(session, make_user):
+    u = make_user(city="Bengaluru")
+    closed = session.scalars(select(Restaurant).where(Restaurant.city == "Bengaluru", Restaurant.is_open.is_(False))).all()
+    ids = {r["id"] for r in svc.search_restaurants(session, u, limit=20)["restaurants"]}
+    assert not ids & {c.id for c in closed}
+
+
+def test_eta_is_prep_plus_travel(session, make_user):
+    u = make_user()
+    r = svc.search_restaurants(session, u, limit=1)["restaurants"][0]
+    menu = svc.get_menu(session, u, r["id"])
+    travel = menu["restaurant"]["eta_travel_minutes"]
+    assert all(d["eta_minutes"] == d["prep_minutes"] + travel for d in menu["dishes"])
+
+
+# --- menu ----------------------------------------------------------------------------
+
+def test_menu_hides_blocked_dishes_and_counts_them(session, make_user):
+    u = make_user(diet="veg", allergens=["dairy"])
+    r = open_restaurant(session)
+    menu = svc.get_menu(session, u, r.id)
+    assert all(d["allowed"] for d in menu["dishes"])
+    assert sum(menu["hidden_for_your_profile"].values()) == 25 - len(menu["dishes"])
+    full = svc.get_menu(session, u, r.id, include_blocked=True)
+    assert len(full["dishes"]) == 25 and any(not d["allowed"] for d in full["dishes"])
+
+
+def test_unknown_restaurant_menu(session, make_user):
+    assert code_of(svc.get_menu, session, make_user(), "R999") == "NOT_FOUND"
+
+
+# --- cart rules ---------------------------------------------------------------------------
+
+def test_cart_blocks_allergen_diet_and_closed(session, make_user):
+    r = open_restaurant(session)
+    ds = dishes_of(session, r.id)
+    peanut = next(d for d in ds if "peanut" in d.allergens)
+    u = make_user(diet="nonveg", allergens=["peanut"])
+    assert code_of(svc.add_to_cart, session, u, peanut.id) == "ALLERGEN"
+
+    nonveg = next(d for d in ds if d.veg_type == "nonveg")
+    v = make_user(diet="veg")
+    assert code_of(svc.add_to_cart, session, v, nonveg.id) == "DIET"
+
+    closed = session.scalars(select(Restaurant).where(Restaurant.is_open.is_(False))).first()
+    cd = dishes_of(session, closed.id)[0]
+    assert code_of(svc.add_to_cart, session, make_user(city=closed.city), cd.id) == "CLOSED"
+
+
+def test_cart_one_restaurant_only(session, make_user):
+    u = make_user()
+    rs = session.scalars(select(Restaurant).where(Restaurant.city == "Bengaluru", Restaurant.is_open.is_(True)).order_by(Restaurant.id)).all()
+    svc.add_to_cart(session, u, dishes_of(session, rs[0].id)[0].id)
+    assert code_of(svc.add_to_cart, session, u, dishes_of(session, rs[1].id)[0].id) == "MIXED_RESTAURANT"
+
+
+def test_add_set_remove_quantities(session, make_user):
+    u = make_user()
+    d = dishes_of(session, open_restaurant(session).id)[0]
+    assert svc.add_to_cart(session, u, d.id)["items"][0]["quantity"] == 1
+    assert svc.add_to_cart(session, u, d.id)["items"][0]["quantity"] == 2          # add
+    assert svc.add_to_cart(session, u, d.id, 5, mode="set")["items"][0]["quantity"] == 5
+    assert svc.add_to_cart(session, u, d.id, 0, mode="set")["empty"] is True       # remove
+
+
+def test_quantity_validation(session, make_user):
+    u = make_user()
+    d = dishes_of(session, open_restaurant(session).id)[0]
+    assert code_of(svc.add_to_cart, session, u, d.id, 0) == "INVALID_INPUT"
+    assert code_of(svc.add_to_cart, session, u, d.id, 21, mode="set") == "INVALID_INPUT"
+    assert code_of(svc.add_to_cart, session, u, d.id, 1, mode="bogus") == "INVALID_INPUT"
+    assert code_of(svc.add_to_cart, session, u, "D9999") == "NOT_FOUND"
+
+
+def test_budget_blocks_then_explicit_limit_allows(session, make_user):
+    d = dishes_of(session, open_restaurant(session).id)[0]
+    u = make_user(diet="nonveg", budget=d.price - 1)
+    with pytest.raises(ServiceError) as e:
+        svc.add_to_cart(session, u, d.id)
+    assert e.value.code == "BUDGET" and e.value.details["limit"] == d.price - 1
+    assert svc.add_to_cart(session, u, d.id, max_total=d.price)["total"] == d.price
+
+
+# --- preview / place ------------------------------------------------------------------------
+
+def stocked_cart(session, user, qty=1, diet_ok=True):
+    r = open_restaurant(session)
+    d = next(x for x in dishes_of(session, r.id) if svc.g.check_dish(user.allergen_mask, user.diet, x) is None)
+    svc.add_to_cart(session, user, d.id, qty)
+    session.commit()
+    return d
+
+
+def test_place_order_requires_preview(session, make_user):
+    u = make_user()
+    stocked_cart(session, u)
+    assert code_of(svc.place_order, session, u, "cnf_nope") == "CONFIRMATION_NOT_FOUND"
+    assert code_of(svc.preview_order, session, make_user()) == "EMPTY_CART"
+
+
+def test_full_flow_places_once_and_clears_cart(session, make_user):
+    u = make_user()
+    d = stocked_cart(session, u, qty=2)
+    pv = svc.preview_order(session, u)
+    session.commit()
+    assert pv["total"] == d.price * 2 and not pv["requires_total_acknowledgement"]
+    order = svc.place_order(session, u, pv["confirmation_id"])
+    session.commit()
+    assert order["status"] == "PLACED" and order["total"] == d.price * 2
+    assert session.scalars(select(CartItem).where(CartItem.user_id == u.id)).all() == []
+    assert code_of(svc.place_order, session, u, pv["confirmation_id"]) in ("CONFIRMATION_USED", "CART_CHANGED")
+
+
+def test_cart_change_after_preview_invalidates(session, make_user):
+    u = make_user()
+    d = stocked_cart(session, u)
+    pv = svc.preview_order(session, u)
+    session.commit()
+    svc.add_to_cart(session, u, d.id)  # quantity 2 now
+    session.commit()
+    assert code_of(svc.place_order, session, u, pv["confirmation_id"]) == "CART_CHANGED"
+
+
+def test_high_value_order_needs_acknowledgement(session, make_user):
+    u = make_user(diet="nonveg")
+    r = open_restaurant(session)
+    d = max(dishes_of(session, r.id), key=lambda x: x.price)
+    svc.add_to_cart(session, u, d.id, 20, mode="set")
+    session.commit()
+    pv = svc.preview_order(session, u)
+    session.commit()
+    assert pv["total"] > 2000 and pv["requires_total_acknowledgement"]
+    assert code_of(svc.place_order, session, u, pv["confirmation_id"]) == "ACK_REQUIRED"
+    ok = svc.place_order(session, u, pv["confirmation_id"], acknowledged_total=pv["total"])
+    assert ok["status"] == "PLACED"
+
+
+def test_restaurant_closing_after_preview_blocks_order_and_keeps_confirmation_valid(session, make_user):
+    u = make_user()
+    d = stocked_cart(session, u)
+    pv = svc.preview_order(session, u)
+    session.commit()
+    session.get(Restaurant, d.restaurant_id).is_open = False
+    session.commit()
+    assert code_of(svc.place_order, session, u, pv["confirmation_id"]) == "CLOSED"
+    session.get(Restaurant, d.restaurant_id).is_open = True
+    session.commit()
+    assert svc.place_order(session, u, pv["confirmation_id"])["status"] == "PLACED"
+
+
+# --- lifecycle -----------------------------------------------------------------------------
+
+def place(session, u):
+    stocked_cart(session, u)
+    pv = svc.preview_order(session, u)
+    session.commit()
+    o = svc.place_order(session, u, pv["confirmation_id"])
+    session.commit()
+    return o["order_id"]
+
+
+def test_status_follows_the_schedule(session, make_user):
+    from app.orders import order_status, schedule_minutes
+
+    u = make_user()
+    oid = place(session, u)
+    order = session.get(Order, oid)
+    sched = schedule_minutes(order)
+    t0 = order.placed_at
+    def at(minutes):
+        return order_status(order, t0 + timedelta(minutes=minutes))
+    assert at(0) == "PLACED"
+    assert at(sched["ACCEPTED"]) == "ACCEPTED"
+    assert at(sched["PREPARING"]) == "PREPARING"
+    assert at(sched["OUT_FOR_DELIVERY"]) == "OUT_FOR_DELIVERY"
+    assert at(sched["DELIVERED"]) == "DELIVERED"
+    assert at(sched["DELIVERED"] + 500) == "DELIVERED"
+
+
+def test_cancel_allowed_early_and_refused_after_preparing(session, make_user):
+    u = make_user()
+    oid = place(session, u)
+    assert svc.cancel_order(session, u, oid)["status"] == "CANCELLED"
+    assert svc.cancel_order(session, u, oid)["status"] == "CANCELLED"  # idempotent
+
+    oid2 = place(session, u)
+    order = session.get(Order, oid2)
+    order.placed_at = utcnow() - timedelta(minutes=order.prep_minutes + 5)  # now OUT_FOR_DELIVERY
+    session.commit()
+    assert code_of(svc.cancel_order, session, u, oid2) == "CANNOT_CANCEL"
+
+
+def test_orders_are_private_to_their_owner(session, make_user):
+    a, b = make_user(), make_user()
+    oid = place(session, a)
+    assert code_of(svc.track_order, session, b, oid) == "NOT_FOUND"
+    assert code_of(svc.cancel_order, session, b, oid) == "NOT_FOUND"
+    assert svc.track_order(session, a, oid)["order_id"] == oid
+
+
+def test_carts_are_private_to_their_owner(session, make_user):
+    a, b = make_user(), make_user()
+    stocked_cart(session, a)
+    assert svc.view_cart(session, b)["empty"] is True

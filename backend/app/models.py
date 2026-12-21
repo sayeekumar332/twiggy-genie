@@ -108,6 +108,9 @@ class Order(Base):
     restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"))
     items: Mapped[list] = mapped_column(JSON)
     total: Mapped[int] = mapped_column(Integer)
+    # delivery schedule snapshot, used to derive the status lazily (see orders.py)
+    prep_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    travel_minutes: Mapped[int] = mapped_column(Integer, default=0)
     # unique: one confirmation can produce at most one order
     confirmation_id: Mapped[str] = mapped_column(ForeignKey("confirmations.id"), unique=True)
     placed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
