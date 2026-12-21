@@ -42,7 +42,9 @@ def create_app(session_factory: Optional[sessionmaker] = None, engine: Optional[
     async def service_error_handler(request: Request, exc: ServiceError):
         return JSONResponse(status_code=exc.http_status, content=exc.to_dict())
 
-    @app.get("/health")
+    # HEAD too: uptime monitors probe with HEAD, and an unmatched method would fall
+    # through to the MCP mount below and come back 401.
+    @app.api_route("/health", methods=["GET", "HEAD"])
     def health() -> dict:
         return {"status": "ok"}
 

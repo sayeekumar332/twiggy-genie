@@ -26,6 +26,10 @@ def test_health(client):
     assert client.get("/health").json() == {"status": "ok"}
 
 
+def test_health_answers_head_for_uptime_monitors(client):
+    assert client.head("/health").status_code == 200
+
+
 def test_signup_login_me(client):
     r = signup(client)
     assert r.status_code == 201
