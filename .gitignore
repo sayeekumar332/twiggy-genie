@@ -6,3 +6,4 @@ node_modules/
 .pytest_cache/
 *.sqlite
 .DS_Store
+twiggy.db
