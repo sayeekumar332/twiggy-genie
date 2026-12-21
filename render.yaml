@@ -1,0 +1,18 @@
+# Render Blueprint. Create it with: New > Blueprint > pick this repo.
+services:
+  - type: web
+    name: twiggy-genie
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: cd backend && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.5
+      - key: DATABASE_URL
+        sync: false   # paste the Neon connection string in the Render dashboard
+      - key: EVAL_TOKEN_ENABLED
+        value: "1"
+      - key: SIMULATOR_SPEED
+        value: "1"
