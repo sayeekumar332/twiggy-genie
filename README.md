@@ -1,19 +1,81 @@
 # Twiggy Genie
 
-Order food from any AI assistant over MCP. India AI Open, Round 2.
+Order food from any AI assistant, over MCP. India AI Open, Round 2.
 
-Status: work in progress. Eval results, feature status and the AI usage log will
-be added as the build progresses.
+- **Live app (chat page):** https://twiggy-genie-6owo.onrender.com
+- **MCP endpoint:** https://twiggy-genie-6owo.onrender.com/mcp (Streamable HTTP, `Authorization: Bearer <token>`)
+- **Design:** [ARCHITECTURE.md](ARCHITECTURE.md). **Problems we hit and how we fixed them:** [docs/ISSUES_AND_FIXES.md](docs/ISSUES_AND_FIXES.md)
+
+Any MCP client can search restaurants, build a cart, preview an order, place it, track it and cancel it. The safety rules (allergens, diet, budget, one restaurant per cart, single-use confirmation ids, a second acknowledgement above ₹2,000) are enforced in code, so a model cannot skip them. Genie, the built-in assistant, uses the same tools.
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| MCP server: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order` | Done, tested over the real transport (`scripts/mcp_smoke.py`) |
+| Per-user bearer tokens on `/mcp` and REST; `POST /api/eval/token` | Done |
+| Commerce REST API (accounts, restaurants, menu, cart, preview, orders) | Done |
+| Guardrails: allergens, diet, jain, closed restaurants, budget, one restaurant per cart | Done, in code |
+| `place_order` requires a valid confirmation id; ₹2,000+ needs `acknowledged_total` | Done, in code |
+| Prompt-injection defence: restaurant descriptions never reach the model | Done |
+| Genie agent and chat page (streaming, tool trace, cart panel) | Done |
+| Plain "yes" after a preview is confirmed by code, not by the model | Done |
+| Evals (41 intents against the live service) | Done, results below |
+| Order status simulator (placed, preparing, out for delivery, delivered) | Done; derived from the clock, no worker |
+| Not done | Voice or Hinglish input, restaurant reviews, payments (orders are simulated) |
+
+## Eval results
+
+`python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus one extra scenario through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
+
+Latest full run: [`evals/results/run-3/latest.md`](evals/results/run-3/latest.md)
+
+| Measure | Result |
+|---|---|
+| Task success | 41/41 |
+| Constraint violations (unsafe dish, diet, allergen, over limit, order without confirmation) | 0 |
+| Placing attempted too early (refused by the code gate) | 0 |
+| Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 41 |
+| Tool calls per intent | 5.1 |
+| Latency per intent | mean 8.5 s, p95 12.8 s |
+| Tokens per intent | about 25,900 in, 570 out (1.06M in, 23k out for the run) |
+
+How we got here, and what each step changed:
+
+- First full run: 35/41. All six failures were the eval expecting an order for a dish that does not exist for that user (biryani in Pune and Delhi, soy-free Chinese food, tree-nut-free desserts in Mumbai and Hyderabad). The agent had refused correctly. We fixed the eval, not the agent (issue 14).
+- Ordering intents, before and after moving the plain "yes" into code: 3/7 → 7/7 (issue 13). Before, the model sometimes re-previewed instead of placing.
+- Honest limits: 10 of the 41 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement.
 
 ## What is here
 
 | Part | Where |
 |---|---|
 | Commerce API (REST, `/api/...`) | `backend/app/api.py`, logic in `services.py` |
-| MCP server (Streamable HTTP, `/mcp`) | `backend/app/mcp_app.py` |
-| Safety rules (allergens, diet, budget, confirmation ids) | `guardrails.py`, `confirmations.py` |
+| MCP server (`/mcp`) | `backend/app/mcp_app.py` |
+| Safety rules | `guardrails.py`, `confirmations.py` |
+| Genie agent and chat API | `backend/app/agent/`, `chat_api.py`, `web/index.html` |
 | Dataset (120 restaurants, 3,000 dishes, 40 intents) | `data/` |
 | Tests | `tests/` (`python -m pytest`) |
+| Evals | `evals/` |
+
+## Test logins and tokens
+
+There is no shared password. Either:
+
+- open the live app, choose Sign up, pick a city, diet, allergens and budget, and chat; or
+- get a token with the call below and use it on `/mcp` or the REST API.
+
+## AI usage log
+
+I built this with Claude (Anthropic) as a coding assistant, in chat, over three days.
+
+| Used for | What I did myself |
+|---|---|
+| Drafting the FastAPI service, guardrails, MCP server, agent loop, tests and evals; drafting docs | Chose the stack and the order of work; decided the safety rules belong in code, not the prompt; set the workflow (one branch and pull request per change, `main` protected, CI required); applied every patch, ran every test, deployed, and ran the live checks and evals myself |
+| Diagnosing failures from my screenshots and logs | Reported what I saw live; the issues log records each problem, its cause and its fix |
+| Writing PR titles and descriptions | Opened and merged every pull request |
+
+The agent inside the product is `claude-sonnet-5-5` (Anthropic API). No secrets are in the repo or its history; the database URL and API key exist only in Render's environment.
 
 ## Run locally
 
