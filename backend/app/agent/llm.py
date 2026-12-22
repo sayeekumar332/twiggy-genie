@@ -64,8 +64,11 @@ def assemble(events: Iterable[tuple[Optional[str], dict]]) -> Iterator[dict]:
             elif cb["type"] == "tool_use":
                 blocks[i] = {"type": "tool_use", "id": cb["id"], "name": cb["name"], "input": {}}
                 partial[i] = ""
+            elif cb["type"] == "thinking":
+                # must be sent back to the API unchanged, signature included
+                blocks[i] = {"type": "thinking", "thinking": cb.get("thinking", ""), "signature": cb.get("signature", "")}
             else:
-                blocks[i] = dict(cb)
+                blocks[i] = dict(cb)  # e.g. redacted_thinking: passed back as received
         elif kind == "content_block_delta":
             i, delta = d["index"], d["delta"]
             if delta["type"] == "text_delta":
@@ -73,6 +76,10 @@ def assemble(events: Iterable[tuple[Optional[str], dict]]) -> Iterator[dict]:
                 yield {"type": "text", "text": delta["text"]}
             elif delta["type"] == "input_json_delta":
                 partial[i] = partial.get(i, "") + delta["partial_json"]
+            elif delta["type"] == "thinking_delta":
+                blocks[i]["thinking"] += delta["thinking"]
+            elif delta["type"] == "signature_delta":
+                blocks[i]["signature"] += delta["signature"]
         elif kind == "content_block_stop":
             i = d["index"]
             if blocks.get(i, {}).get("type") == "tool_use":
