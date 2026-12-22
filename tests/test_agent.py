@@ -343,3 +343,26 @@ def test_adding_to_the_cart_clears_the_pending_preview(session, chat, mcp_tools)
     assert "CURRENT STATE" in llm.calls[0]["system"]
     _, llm = say(session, u, row, "ok", [[text("Anything else?")]], mcp_tools)
     assert "CURRENT STATE" not in llm.calls[0]["system"]
+
+
+# --- the cart snapshot: leftovers from earlier chats are visible to the model ---------------
+
+def test_system_prompt_lists_the_cart_left_from_an_earlier_chat(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "add one", [[use("t1", "add_to_cart", dish_id=d.id, quantity=1)], [text("Added.")]], mcp_tools)
+    restaurant = session.get(Restaurant, d.restaurant_id)
+
+    other = ChatSession(id="ses_other", user_id=u.id, messages=[], gate={})  # a brand-new chat, same user
+    session.add(other)
+    session.commit()
+    _, llm = say(session, u, other, "hi", [[text("Hello.")]], mcp_tools)
+    system = llm.calls[0]["system"]
+    assert "CART AT THE START OF THIS TURN" in system
+    assert d.id in system and restaurant.name in system
+
+
+def test_system_prompt_says_when_the_cart_is_empty(session, chat, mcp_tools):
+    u, row = chat
+    _, llm = say(session, u, row, "hi", [[text("Hello.")]], mcp_tools)
+    assert "CART AT THE START OF THIS TURN\nEmpty." in llm.calls[0]["system"]
