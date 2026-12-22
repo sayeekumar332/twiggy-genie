@@ -1,0 +1,254 @@
+import asyncio
+import json
+
+import pytest
+from sqlalchemy import func, select
+from sqlalchemy.orm import sessionmaker
+
+from app.agent import tools
+from app.agent.llm import LLMError, assemble, parse_sse
+from app.agent.loop import run_turn
+from app.errors import ServiceError
+from app.mcp_app import build_mcp
+from app.models import ChatSession, Dish, Order, Restaurant
+
+from fakes import FakeLLM, last_confirmation_id, text, use
+
+TOOLS = {"search_restaurants", "get_menu", "add_to_cart", "view_cart",
+         "preview_order", "place_order", "track_order", "cancel_order"}
+
+
+@pytest.fixture()
+def mcp_tools(engine):
+    mcp = build_mcp(sessionmaker(engine, expire_on_commit=False))
+    return [{"name": t.name, "description": t.description or "", "inputSchema": t.inputSchema}
+            for t in asyncio.run(mcp.list_tools())]
+
+
+@pytest.fixture()
+def chat(session, make_user):
+    u = make_user(budget=None)
+    row = ChatSession(id="ses_test", user_id=u.id, messages=[], gate={})
+    session.add(row)
+    session.commit()
+    return u, row
+
+
+def say(session, u, row, message, script, mcp_tools, **kw):
+    llm = FakeLLM(script)
+    return list(run_turn(session, u, row, message, llm, mcp_tools, **kw)), llm
+
+
+def dish(session, expensive=False):
+    q = (select(Dish).join(Restaurant, Dish.restaurant_id == Restaurant.id)
+         .where(Restaurant.city == "Bengaluru", Restaurant.is_open.is_(True)))
+    return session.scalars(q.order_by(Dish.price.desc() if expensive else Dish.price).limit(1)).one()
+
+
+def results(events, name):
+    return [e for e in events if e["type"] == "tool_result" and e["name"] == name]
+
+
+# --- the tool layer -------------------------------------------------------------------
+
+def test_agent_tools_are_the_mcp_contract(mcp_tools):
+    assert {t["name"] for t in mcp_tools} == TOOLS
+    api = tools.anthropic_tools(mcp_tools)
+    assert {t["name"] for t in api} == TOOLS
+    assert all(t["input_schema"]["type"] == "object" and t["description"] for t in api)
+
+
+def test_bad_tool_arguments_become_errors_the_model_can_read(session, make_user, mcp_tools):
+    u = make_user()
+    for name, args, code in [
+        ("add_to_cart", {"dish_id": "D0001", "quantity": 99}, "INVALID_ARGUMENTS"),
+        ("add_to_cart", {"dish_id": "D0001", "user_id": 7}, "INVALID_ARGUMENTS"),
+        ("add_to_cart", {}, "INVALID_ARGUMENTS"),
+        ("drop_database", {}, "UNKNOWN_TOOL"),
+    ]:
+        with pytest.raises(ServiceError) as e:
+            tools.execute(session, u, name, args, mcp_tools)
+        assert e.value.code == code
+
+
+def test_a_tool_cannot_act_for_another_user(session, make_user, mcp_tools):
+    # there is no user argument to forge: the user is whoever the loop was started for
+    u = make_user()
+    with pytest.raises(ServiceError):
+        tools.execute(session, u, "view_cart", {"user_id": 99}, mcp_tools)
+
+
+# --- ask first, then act: the order gate ----------------------------------------------
+
+def test_preview_and_place_in_one_turn_is_refused_then_allowed_after_a_yes(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    script = [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=1)],
+        [use("t2", "preview_order")],
+        lambda m: [use("t3", "place_order", confirmation_id=last_confirmation_id(m))],
+        [text("I could not place it yet. Shall I go ahead?")],
+    ]
+    events, _ = say(session, u, row, "order the cheapest thing", script, mcp_tools)
+    blocked = results(events, "place_order")[0]
+    assert blocked["ok"] is False and blocked["result"]["error"]["code"] == "USER_CONFIRMATION_REQUIRED"
+    assert session.scalar(select(func.count()).select_from(Order)) == 0
+
+    events, _ = say(session, u, row, "yes", [
+        lambda m: [use("t4", "place_order", confirmation_id=last_confirmation_id(m))],
+        [text("Placed!")],
+    ], mcp_tools)
+    placed = results(events, "place_order")[0]
+    assert placed["ok"] is True and placed["result"]["status"] == "PLACED"
+    assert session.scalar(select(func.count()).select_from(Order)) == 1
+    assert events[-1]["type"] == "done" and events[-1]["usage"]["tool_calls"] == 1
+
+
+def test_orders_above_the_high_value_limit_need_a_second_confirmation(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session, expensive=True)
+    qty = 20
+    assert d.price * qty > 2000
+    say(session, u, row, "20 of the priciest dish", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=qty)],
+        [use("t2", "preview_order")],
+        [text("Total is high. Confirm?")],
+    ], mcp_tools)
+    total = d.price * qty
+
+    def place(m, id):
+        return [use(id, "place_order", confirmation_id=last_confirmation_id(m), acknowledged_total=total)]
+
+    events, _ = say(session, u, row, "yes", [lambda m: place(m, "t3"), [text("Please confirm the exact amount.")]], mcp_tools)
+    assert results(events, "place_order")[0]["result"]["error"]["code"] == "USER_CONFIRMATION_REQUIRED"
+    assert session.scalar(select(func.count()).select_from(Order)) == 0
+
+    events, _ = say(session, u, row, f"yes, ₹{total}", [lambda m: place(m, "t4"), [text("Placed.")]], mcp_tools)
+    assert results(events, "place_order")[0]["ok"] is True
+
+
+def test_changing_the_cart_after_a_preview_needs_a_new_preview(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "order one", [[use("t1", "add_to_cart", dish_id=d.id)], [use("t2", "preview_order")], [text("Confirm?")]], mcp_tools)
+    events, _ = say(session, u, row, "make it two, yes", [
+        [use("t3", "add_to_cart", dish_id=d.id, quantity=2, mode="set")],
+        lambda m: [use("t4", "place_order", confirmation_id=last_confirmation_id(m))],
+        [text("Need a fresh preview.")],
+    ], mcp_tools)
+    err = results(events, "place_order")[0]["result"]["error"]["code"]
+    assert err in ("CART_CHANGED", "CONFIRMATION_NOT_FOUND")  # never placed
+    assert session.scalar(select(func.count()).select_from(Order)) == 0
+
+
+def test_allergen_block_reaches_the_model_as_an_error(session, make_user, mcp_tools):
+    u = make_user(diet="nonveg", allergens=["dairy"])
+    row = ChatSession(id="ses_a", user_id=u.id, messages=[], gate={})
+    session.add(row)
+    session.commit()
+    blocked = session.scalars(select(Dish).where(Dish.allergen_mask.op("&")(1) > 0).limit(1)).first()
+    events, llm = say(session, u, row, "add that", [[use("t1", "add_to_cart", dish_id=blocked.id)], [text("I can't add that.")]], mcp_tools)
+    r = results(events, "add_to_cart")[0]
+    assert r["ok"] is False and "ALLERGEN" in r["result"]["error"]["code"]
+    assert json.loads(llm.calls[1]["messages"][-1]["content"][0]["content"])["error"]["code"] == r["result"]["error"]["code"]
+
+
+# --- loop behaviour -------------------------------------------------------------------
+
+def test_system_prompt_carries_the_profile_not_user_text(session, make_user, mcp_tools):
+    u = make_user(diet="jain", allergens=["peanut"], budget=300)
+    row = ChatSession(id="ses_p", user_id=u.id, messages=[], gate={})
+    session.add(row)
+    session.commit()
+    _, llm = say(session, u, row, "hello", [[text("hi")]], mcp_tools)
+    system = llm.calls[0]["system"]
+    assert "jain" in system and "peanut" in system and "₹300" in system
+
+
+def test_step_cap_stops_a_runaway_model(session, chat, mcp_tools):
+    u, row = chat
+    events, llm = say(session, u, row, "loop", [[use(f"t{i}", "view_cart")] for i in range(10)], mcp_tools, max_steps=3)
+    assert len(llm.calls) == 3
+    assert events[-1]["type"] == "done"
+    assert row.messages[-1]["role"] == "assistant"
+
+
+def test_llm_failure_before_any_action_leaves_the_chat_untouched(session, chat, mcp_tools):
+    u, row = chat
+    events, _ = say(session, u, row, "hi", [LLMError("Anthropic API 529: overloaded")], mcp_tools)
+    assert events[-1]["type"] == "error" and "overloaded" in events[-1]["message"]
+    assert row.messages == []
+
+
+def test_llm_failure_after_an_action_keeps_history_and_warns(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    events, _ = say(session, u, row, "add one", [[use("t1", "add_to_cart", dish_id=d.id)], LLMError("boom")], mcp_tools)
+    assert events[-1]["type"] == "error"
+    assert "may or may not" in row.messages[-1]["content"][0]["text"]
+    assert row.messages[-2]["content"][0]["type"] == "tool_result"  # no dangling tool_use
+
+
+def test_unexpected_errors_do_not_leak_internals(session, chat, mcp_tools):
+    u, row = chat
+    events, _ = say(session, u, row, "hi", [RuntimeError("postgresql://user:secret@host")], mcp_tools)
+    assert "secret" not in json.dumps(events)
+
+
+# --- Anthropic stream parsing ---------------------------------------------------------
+
+STREAM = """\
+event: message_start
+data: {"type":"message_start","message":{"usage":{"input_tokens":25,"output_tokens":1}}}
+
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
+
+event: ping
+data: {"type":"ping"}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Let me "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"look."}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"search_restaurants","input":{}}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\\"dish_query\\": \\"bir"}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"yani\\", \\"limit\\": 3}"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":42}}
+
+event: message_stop
+data: {"type":"message_stop"}
+
+"""
+
+
+def test_sse_stream_is_assembled_into_blocks_and_text_deltas():
+    events = list(assemble(parse_sse(STREAM.splitlines(keepends=True))))
+    assert [e["text"] for e in events if e["type"] == "text"] == ["Let me ", "look."]
+    result = events[-1]["result"]
+    assert result.stop_reason == "tool_use" and (result.input_tokens, result.output_tokens) == (25, 42)
+    assert result.content == [
+        {"type": "text", "text": "Let me look."},
+        {"type": "tool_use", "id": "toolu_1", "name": "search_restaurants", "input": {"dish_query": "biryani", "limit": 3}},
+    ]
+
+
+def test_stream_error_event_raises():
+    bad = 'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n'
+    with pytest.raises(LLMError, match="Overloaded"):
+        list(assemble(parse_sse(bad.splitlines(keepends=True))))

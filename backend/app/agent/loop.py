@@ -1,0 +1,139 @@
+"""The agent loop: one user message in, a stream of events out.
+
+Events (dicts): text, tool_call, tool_result, cart, error, done.
+
+Two rules are enforced here in code rather than left to the prompt:
+ 1. place_order is refused unless the user has sent a message since the last preview_order
+    (two messages when the total is above the high-value threshold). The model therefore
+    cannot preview and place in one breath, whatever the conversation or a tool result says.
+ 2. A turn has a hard cap on model calls, so a confused model cannot loop forever.
+What code cannot check is whether the user's message really was a "yes": that judgement is
+the model's, guided by the prompt, and the evals measure it.
+"""
+from __future__ import annotations
+
+import json
+from typing import Iterator
+
+from sqlalchemy.orm import Session
+
+from .. import schemas, services
+from ..db import utcnow
+from ..errors import ServiceError
+from ..models import ChatSession, User
+from . import tools
+from .llm import LLMError
+from .prompt import build_system_prompt
+
+MAX_STEPS = 10
+MAX_RESULT_CHARS = 8000
+
+
+def _check_gate(gate: dict) -> None:
+    since = gate.get("since_preview")
+    if since is None:
+        return  # no preview this session: the service rejects an unknown confirmation id
+    need = 2 if gate.get("high_value") else 1
+    if since < need:
+        what = ("ask the user to confirm the exact total again (it is above the high-value limit)"
+                if gate.get("high_value") and since >= 1 else "show the preview and wait for the user's yes")
+        raise ServiceError(
+            "USER_CONFIRMATION_REQUIRED",
+            f"Not placed. You must {what}; the user has not answered since the preview.",
+        )
+
+
+def _run_tool(session: Session, user: User, gate: dict, name: str, args, mcp_tools) -> tuple[bool, dict]:
+    try:
+        if name == "place_order":
+            _check_gate(gate)
+        result = tools.execute(session, user, name, args, mcp_tools)
+        session.commit()
+    except ServiceError as e:
+        session.rollback()
+        return False, e.to_dict()
+    if name == "preview_order":
+        gate["since_preview"] = 0
+        gate["high_value"] = bool(result["requires_total_acknowledgement"])
+    elif name in ("add_to_cart", "place_order"):
+        gate["since_preview"] = None
+    return True, result
+
+
+def _clean(blocks: list[dict]) -> list[dict]:
+    return [b for b in blocks if not (b["type"] == "text" and not b["text"].strip())]
+
+
+def _cart(session: Session, user: User) -> dict:
+    return schemas.CartView(**services.view_cart(session, user)).model_dump()
+
+
+def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
+             mcp_tools: list[dict], max_steps: int = MAX_STEPS) -> Iterator[dict]:
+    base_messages = list(chat.messages)
+    messages = list(base_messages)
+    gate = dict(chat.gate or {})
+    if gate.get("since_preview") is not None:
+        gate["since_preview"] += 1
+    messages.append({"role": "user", "content": text})
+    api_tools = tools.anthropic_tools(mcp_tools)
+    system = build_system_prompt(user)
+    usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0}
+    acted = False
+
+    def save(msgs):
+        chat.messages, chat.gate, chat.updated_at = msgs, dict(gate), utcnow()
+        session.commit()
+
+    try:
+        for _ in range(max_steps):
+            result = None
+            for ev in llm.stream(system, messages, api_tools):
+                if ev["type"] == "text":
+                    yield ev
+                else:
+                    result = ev["result"]
+            usage["llm_calls"] += 1
+            usage["input_tokens"] += result.input_tokens
+            usage["output_tokens"] += result.output_tokens
+            messages.append({"role": "assistant", "content": _clean(result.content)})
+            if result.stop_reason != "tool_use":
+                break
+            tool_results = []
+            for block in (b for b in result.content if b["type"] == "tool_use"):
+                usage["tool_calls"] += 1
+                yield {"type": "tool_call", "id": block["id"], "name": block["name"], "input": block["input"]}
+                ok, payload = _run_tool(session, user, gate, block["name"], block["input"], mcp_tools)
+                acted = True
+                yield {"type": "tool_result", "id": block["id"], "name": block["name"], "ok": ok, "result": payload}
+                body = json.dumps(payload, ensure_ascii=False)
+                if len(body) > MAX_RESULT_CHARS:
+                    body = body[:MAX_RESULT_CHARS] + " ...[truncated]"
+                tool_results.append({"type": "tool_result", "tool_use_id": block["id"],
+                                     "content": body, "is_error": not ok})
+            messages.append({"role": "user", "content": tool_results})
+            save(messages)
+            yield {"type": "cart", "cart": _cart(session, user)}
+        else:
+            note = "I've done as much as I can in one go. Tell me how you'd like to continue."
+            messages.append({"role": "assistant", "content": [{"type": "text", "text": note}]})
+            yield {"type": "text", "text": note}
+    except Exception as e:  # LLM outage, bad stream, anything unexpected
+        session.rollback()
+        if acted:
+            # tools already changed the cart or orders: keep the history, and say so
+            note = ("Something went wrong while I was working, so the last step may or may not "
+                    "have gone through. Check your cart and orders before continuing.")
+            messages.append({"role": "assistant", "content": [{"type": "text", "text": note}]})
+            save(messages)
+        if isinstance(e, ServiceError):
+            msg = e.message
+        elif isinstance(e, LLMError):
+            msg = str(e)
+        else:
+            msg = "Unexpected error. Please try again."
+        yield {"type": "error", "message": msg}
+        return
+    save(messages)
+    yield {"type": "cart", "cart": _cart(session, user)}
+    yield {"type": "done", "usage": usage}

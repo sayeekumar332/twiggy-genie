@@ -1,18 +1,22 @@
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from .api import router
+from .chat_api import default_llm_factory, router as chat_router
 from .db import SessionLocal, engine as default_engine
 from .errors import ServiceError
 from .mcp_app import BearerAuthMiddleware, build_mcp
 from .models import Base, Restaurant
 from .seed import seed
+
+WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 
 
 def create_app(session_factory: Optional[sessionmaker] = None, engine: Optional[Engine] = None) -> FastAPI:
@@ -36,7 +40,10 @@ def create_app(session_factory: Optional[sessionmaker] = None, engine: Optional[
 
     app = FastAPI(title="Twiggy Commerce API + MCP", lifespan=lifespan)
     app.state.session_factory = session_factory
+    app.state.mcp = mcp
+    app.state.llm_factory = default_llm_factory   # tests swap in a scripted fake
     app.include_router(router)
+    app.include_router(chat_router)
 
     @app.exception_handler(ServiceError)
     async def service_error_handler(request: Request, exc: ServiceError):
@@ -47,6 +54,10 @@ def create_app(session_factory: Optional[sessionmaker] = None, engine: Optional[
     @app.api_route("/health", methods=["GET", "HEAD"])
     def health() -> dict:
         return {"status": "ok"}
+
+    @app.get("/", include_in_schema=False)
+    def home():
+        return FileResponse(WEB_DIR / "index.html")
 
     app.mount("/", mcp_asgi)  # last: only /mcp is served here, everything above wins
     return app
