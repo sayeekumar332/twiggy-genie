@@ -366,3 +366,31 @@ def test_system_prompt_says_when_the_cart_is_empty(session, chat, mcp_tools):
     u, row = chat
     _, llm = say(session, u, row, "hi", [[text("Hello.")]], mcp_tools)
     assert "CART AT THE START OF THIS TURN\nEmpty." in llm.calls[0]["system"]
+
+
+# --- thinking blocks are bound to the prompt: only the current turn's are sent back ---------
+
+def _thinking(sig):
+    return {"type": "thinking", "thinking": "hm", "signature": sig}
+
+
+def test_earlier_turns_thinking_is_not_sent_but_the_current_turns_is(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "add one", [
+        [_thinking("s1"), use("t1", "add_to_cart", dish_id=d.id, quantity=1)],
+        [_thinking("s2"), text("Added. Anything else?")],
+    ], mcp_tools)
+    assert any(b["type"] == "thinking" for m in row.messages if m["role"] == "assistant"
+               for b in m["content"])  # stored history keeps it
+
+    _, llm = say(session, u, row, "show my cart", [
+        [_thinking("s3"), use("t2", "view_cart")],
+        [text("Here it is.")],
+    ], mcp_tools)
+    first = llm.calls[0]["messages"]
+    assert not any(b.get("type") == "thinking" for m in first if m["role"] == "assistant" for b in m["content"])
+    second = llm.calls[1]["messages"]  # same turn, after a tool ran: its own thinking goes back
+    assert second[-2]["role"] == "assistant" and second[-2]["content"][0] == _thinking("s3")
+    earlier = [b for m in second[:-2] if m["role"] == "assistant" for b in m["content"]]
+    assert not any(b.get("type") == "thinking" for b in earlier)

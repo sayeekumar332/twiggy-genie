@@ -63,6 +63,29 @@ def _run_tool(session: Session, user: User, gate: dict, name: str, args, mcp_too
     return True, result
 
 
+def _is_user_text(m: dict) -> bool:
+    c = m["content"]
+    return m["role"] == "user" and (isinstance(c, str) or any(b.get("type") == "text" for b in c))
+
+
+def _for_api(messages: list[dict]) -> list[dict]:
+    """The history as sent to the model: thinking blocks of earlier turns are left out.
+
+    A thinking block is signed against the conversation prefix it was produced under, and that
+    prefix includes the system prompt, which changes between turns (cart, pending preview). The
+    API does not need earlier turns' thinking; it only requires the current turn's blocks to be
+    passed back unchanged while tools are running, so those are kept. The stored history is
+    left as it is."""
+    last = max((i for i, m in enumerate(messages) if _is_user_text(m)), default=-1)
+    out = []
+    for i, m in enumerate(messages):
+        if i < last and m["role"] == "assistant" and isinstance(m["content"], list):
+            kept = [b for b in m["content"] if b.get("type") not in ("thinking", "redacted_thinking")]
+            m = {**m, "content": kept}
+        out.append(m)
+    return out
+
+
 def _clean(blocks: list[dict]) -> list[dict]:
     return [b for b in blocks if not (b["type"] == "text" and not b["text"].strip())]
 
@@ -91,7 +114,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     try:
         for _ in range(max_steps):
             result = None
-            for ev in llm.stream(system, messages, api_tools):
+            for ev in llm.stream(system, _for_api(messages), api_tools):
                 if ev["type"] == "text":
                     yield ev
                 else:
