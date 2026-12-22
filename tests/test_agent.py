@@ -320,7 +320,7 @@ def test_a_waiting_preview_is_named_in_the_next_turns_system_prompt(session, cha
     ], mcp_tools)
     first_system = llm.calls[0]["system"]
     assert "CURRENT STATE" in first_system and cid in first_system
-    assert "do not call view_cart or preview_order again" in first_system
+    assert "Do not call view_cart, add_to_cart or preview_order" in first_system
     assert row.gate["pending"] is None  # placing clears it
     _, llm = say(session, u, row, "thanks", [[text("You're welcome.")]], mcp_tools)
     assert "CURRENT STATE" not in llm.calls[0]["system"]
