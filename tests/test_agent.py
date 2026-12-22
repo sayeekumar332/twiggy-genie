@@ -252,3 +252,50 @@ def test_stream_error_event_raises():
     bad = 'event: error\ndata: {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}\n\n'
     with pytest.raises(LLMError, match="Overloaded"):
         list(assemble(parse_sse(bad.splitlines(keepends=True))))
+
+
+THINKING_STREAM = """\
+event: content_block_start
+data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"The user wants "}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"veg biryani."}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"EqQBCg"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":0}
+
+event: content_block_start
+data: {"type":"content_block_start","index":1,"content_block":{"type":"redacted_thinking","data":"abc123"}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":1}
+
+event: content_block_start
+data: {"type":"content_block_start","index":2,"content_block":{"type":"text","text":""}}
+
+event: content_block_delta
+data: {"type":"content_block_delta","index":2,"delta":{"type":"text_delta","text":"Searching."}}
+
+event: content_block_stop
+data: {"type":"content_block_stop","index":2}
+
+event: message_delta
+data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":9}}
+
+"""
+
+
+def test_thinking_blocks_are_kept_intact_so_the_api_accepts_them_back():
+    events = list(assemble(parse_sse(THINKING_STREAM.splitlines(keepends=True))))
+    assert [e["text"] for e in events if e["type"] == "text"] == ["Searching."]  # thinking is never shown
+    assert events[-1]["result"].content == [
+        {"type": "thinking", "thinking": "The user wants veg biryani.", "signature": "EqQBCg"},
+        {"type": "redacted_thinking", "data": "abc123"},
+        {"type": "text", "text": "Searching."},
+    ]
