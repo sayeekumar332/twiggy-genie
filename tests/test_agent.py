@@ -299,3 +299,47 @@ def test_thinking_blocks_are_kept_intact_so_the_api_accepts_them_back():
         {"type": "redacted_thinking", "data": "abc123"},
         {"type": "text", "text": "Searching."},
     ]
+
+
+# --- the state note: a waiting preview is spelled out for the model ----------------------
+
+def test_a_waiting_preview_is_named_in_the_next_turns_system_prompt(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    events, llm = say(session, u, row, "order the cheapest thing", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=1)],
+        [use("t2", "preview_order")],
+        [text("Preview shown. Place it?")],
+    ], mcp_tools)
+    assert all("CURRENT STATE" not in c["system"] for c in llm.calls)  # nothing pending during the first turn
+    cid = last_confirmation_id(row.messages)
+
+    _, llm = say(session, u, row, "yes", [
+        lambda m: [use("t3", "place_order", confirmation_id=last_confirmation_id(m))],
+        [text("Placed.")],
+    ], mcp_tools)
+    first_system = llm.calls[0]["system"]
+    assert "CURRENT STATE" in first_system and cid in first_system
+    assert "do not call view_cart or preview_order again" in first_system
+    assert row.gate["pending"] is None  # placing clears it
+    _, llm = say(session, u, row, "thanks", [[text("You're welcome.")]], mcp_tools)
+    assert "CURRENT STATE" not in llm.calls[0]["system"]
+
+
+def test_adding_to_the_cart_clears_the_pending_preview(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "order", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=1)],
+        [use("t2", "preview_order")],
+        [text("Place it?")],
+    ], mcp_tools)
+    assert row.gate["pending"]["confirmation_id"].startswith("cnf_")
+    _, llm = say(session, u, row, "make it two", [
+        [use("t3", "add_to_cart", dish_id=d.id, quantity=2, mode="set")],
+        [text("Updated.")],
+    ], mcp_tools)
+    assert row.gate["pending"] is None
+    assert "CURRENT STATE" in llm.calls[0]["system"]
+    _, llm = say(session, u, row, "ok", [[text("Anything else?")]], mcp_tools)
+    assert "CURRENT STATE" not in llm.calls[0]["system"]
