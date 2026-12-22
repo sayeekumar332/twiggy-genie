@@ -8,10 +8,15 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 2 | 21 Dec | Deploy | Render build needed a full Python version | Fixed (config) |
 | 3 | 21 Dec | Monitoring | Uptime monitor reported 401 on `/health` | Fixed, regression test |
 | 4 | 22 Dec | Agent | Anthropic API 400 on thinking blocks | Fixed, regression test |
-| 5 | 22 Dec | Agent | Model re-previewed after "yes" instead of placing | Fix in review, live check pending |
-| 6 | 22 Dec | Agent | Duplicate add and markdown noise in replies | Fix in review (prompt) |
+| 5 | 22 Dec | Agent | Model re-previewed after "yes" instead of placing | Fixed, verified live |
+| 6 | 22 Dec | Agent | Markdown noise in replies, duplicate add | Fixed (prompt), verified live |
 | 7 | 22 Dec | Tests | Biryani search returned 0 in Bengaluru | Test was wrong, not the code |
 | 8 | 22 Dec | UI | Red `add_to_cart` looked like a bug | Guardrail working as designed |
+| 9 | 22 Dec | Agent | Leftover cart from an earlier chat: "the cart already has it" | Fixed, verified live |
+| 10 | 22 Dec | Agent | API 400 "Invalid signature in thinking block" after our own fix | Fixed, verified live |
+| 11 | 22 Dec | Orders | Preview promised 26 min, order arrived in 28 | Fixed, regression test |
+| 12 | 22 Dec | Agent | Model explained its own earlier actions wrongly | Open: prompt fix planned |
+| 13 | 22 Dec | Agent | A "yes" right after a preview was treated as unclear | Open: prompt fix planned |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -54,13 +59,13 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 - The prompt now states explicitly that the reply to a preview is the answer.
 **What stays in code:** the service still validates the id (bound to user and cart, 5-minute TTL, single use, another user's id is reported as not found). The note is a hint, not authority.
 **Guard:** tests check the note appears when a preview is pending and is gone after placing or changing the cart. Removing the note makes them fail.
-**Status:** unit tests pass; live re-test pending.
+**Status:** verified live: after "yes" the trace shows a single `place_order` with the preview's confirmation id and an order id comes back.
 **Known limitation:** whether a message really is a "yes" is the model's call. Code guarantees only that the user spoke after the preview. The evals measure the rest.
 
 ## 6. Duplicate add and markdown noise
 
 **Seen:** the model tried to add a dish that was already in the cart (refused by the budget check), and replies showed literal `**` because the UI renders plain text.
-**Fix (prompt):** check the cart before adding; reply in plain text.
+**Fix (prompt):** check the cart before adding; reply in plain text. Verified live: the next replies had no asterisks and the first call was `view_cart`.
 **Why plain text and not a markdown renderer:** the UI uses `textContent` only, so model output can never inject HTML.
 
 ## 7. A "failing" test that was a dataset fact
@@ -75,9 +80,44 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 **Cause:** the cart already held one ₹286 biryani and the budget was ₹500; a second would be ₹572. The budget guardrail refused it, and the model told the user so.
 **Lesson:** the trace shows guardrails working. Keep it visible.
 
+## 9. Leftover cart: "the cart already has it"
+
+**Seen:** the cart still held a Tiffin Express biryani from an earlier chat. The user asked to add Royal Corner's biryani; the model called `view_cart`, saw a biryani, and said the cart already had it. It never tried the add.
+**Cause:** the cart belongs to the user, not to a chat, and the model had no clear view of which restaurant the cart held. The service would have refused the add correctly (one restaurant per cart); the model skipped the step.
+**Fix:** the loop lists the cart (restaurant, dishes, ids) in the system prompt each turn. The prompt says what to do when the cart holds a different restaurant: say what it holds, ask whether to replace it, then remove (quantity 0) and add. "Already in the cart" is allowed only when the dish_id matches.
+**Guard:** tests that a leftover cart is visible in a new chat's prompt, and that an empty cart is stated. **Verified live:** the next chat started with `view_cart` and described the cart correctly.
+
+## 10. API 400 "Invalid signature in thinking block", caused by our own fix
+
+**Seen:** right after fixes 5 and 9, the "yes" turn failed with "Invalid `signature` in `thinking` block. The block is bound to a different conversation."
+**Cause:** thinking blocks are signed against the conversation prefix, and that includes the system prompt. Fixes 5 and 9 made the system prompt change between turns (cart snapshot, pending preview), so earlier turns' blocks no longer matched. The failing turn was the only one where the prompt had changed. Earlier turns, with an unchanged prompt, worked.
+**Fix:** earlier turns' thinking blocks are no longer sent. The API does not need them; only the current turn's blocks must be passed back while its tools run, and those are kept. Stored history is untouched.
+**Guard:** a test that earlier turns' thinking is dropped and the current turn's is kept; it fails if the helper is bypassed. **Verified live:** a multi-turn chat (search, preview, place, track, cancel) ran without errors.
+**Lesson:** fixing one model problem by changing the prompt can break something that depends on the prompt staying fixed. Live multi-turn runs are the test for that.
+
+## 11. Preview ETA 26 minutes, order arrived in 28
+
+**Seen:** the preview said 26 minutes; the placed order said about 28.
+**Cause:** search, cart and preview use the dataset's definition (ETA = prep minutes + travel). The order timeline added a 2-minute accept-and-start delay on top.
+**Fix:** acceptance and kitchen start now fall inside the prep window, so delivery lands exactly on the promised ETA. The dataset's ETA definition is unchanged.
+**Guard:** a test that a freshly placed order's remaining ETA equals the preview's ETA.
+
+## 12. The model explained its own earlier actions wrongly (open)
+
+**Seen:** after cancelling a second order, Genie said that order "should never have been placed", that it had "no preview or confirmation", and that it "used a confirmation ID I never got from the system". It also said the cancelled order "shouldn't be charged", although the app has no payments.
+**What the code says:** a confirmation id is 128 random bits and `place_order` only accepts an id that exists, belongs to the user, is unexpired, unused and matches the current cart. The id was accepted, so it came from a real `preview_order`. The model's account of its own history was unreliable; the guarantee came from the code, not from the model's words.
+**Status:** the full trace for that turn is still to be checked. Planned prompt change: state only what tool results show, make no claims about payments or charges, and do not judge earlier steps beyond what the trace contains.
+**Why it matters for evals:** evals judge the actions taken (tool calls, final cart, orders), not only what the model says about them.
+
+## 13. A "yes" right after the preview was treated as unclear (open)
+
+**Seen:** after a "Should I place this order? (yes/no)" message, the user's "yes" got "I'm not sure what it's for", and the user had to say "yes" again. Nothing was placed without agreement, so this is the safe failure, but it is a quality issue.
+**Status:** planned prompt change: a short agreement straight after a preview question is the answer to that question. To be measured in the evals (asks versus acts).
+
 ## Working practices that came out of this
 
-- Live checks catch what unit tests cannot: items 1, 3, 4 and 5 were all found by running against the deployed service.
+- Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12 and 13 were all found by running against the deployed service.
+- The model's words are not evidence. We check the tool trace and the data, and keep the safety rules in code.
 - Every code fix ships with a regression test that was seen to fail before the fix.
 - One branch and one pull request per change; `main` is protected and requires the `test` check.
 - No secrets in the repo or history. The database URL and the API key live only in Render's environment.
