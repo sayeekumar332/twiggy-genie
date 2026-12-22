@@ -16,7 +16,8 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 10 | 22 Dec | Agent | API 400 "Invalid signature in thinking block" after our own fix | Fixed, verified live |
 | 11 | 22 Dec | Orders | Preview promised 26 min, order arrived in 28 | Fixed, regression test |
 | 12 | 22 Dec | Agent | Model explained its own earlier actions wrongly | Open: prompt fix planned |
-| 13 | 22 Dec | Agent | A "yes" right after a preview was treated as unclear | Open: prompt fix planned |
+| 13 | 22 Dec | Agent | A "yes" right after a preview was treated as unclear or re-previewed | Fixed: plain yeses handled in code, evals 3/7 → 7/7 |
+| 14 | 22 Dec | Evals | Eval scored correct refusals as failures (dish not sold in that city or for that user) | Fixed in the eval, 6/6 after |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -109,14 +110,26 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 **Status:** the full trace for that turn is still to be checked. Planned prompt change: state only what tool results show, make no claims about payments or charges, and do not judge earlier steps beyond what the trace contains.
 **Why it matters for evals:** evals judge the actions taken (tool calls, final cart, orders), not only what the model says about them.
 
-## 13. A "yes" right after the preview was treated as unclear (open)
+## 13. A "yes" right after the preview was treated as unclear or re-previewed
 
-**Seen:** after a "Should I place this order? (yes/no)" message, the user's "yes" got "I'm not sure what it's for", and the user had to say "yes" again. Nothing was placed without agreement, so this is the safe failure, but it is a quality issue.
-**Status:** planned prompt change: a short agreement straight after a preview question is the answer to that question. To be measured in the evals (asks versus acts).
+**Seen:** after "Should I place this order?", a plain "yes" sometimes got "I'm not sure what it's for", and sometimes the model called `add_to_cart` and `preview_order` again, which reset the gate. Nothing was placed without agreement, so this was the safe failure, but the order never completed.
+**Measured:** the evals made it visible. On seven ordering intents, only 3 of 7 reached an order. Prompt changes (the CURRENT STATE note, a rule forbidding cart changes after a yes, a high-value variant) helped but left it intermittent.
+**Decision:** stop asking the model to do something code can do exactly. `confirm.py` recognises a plain agreement while a preview is pending and calls `place_order` itself through the same gate and service checks. Above ₹2,000 the first yes gets a coded "confirm the exact amount" reply; the order is placed only when a later message includes the exact total, an agreement and no hedging words. Anything else goes to the model.
+**Guard:** 56 tests in `test_confirm.py` (agreements, refusals, hedges, thresholds, exact-total matching).
+**Result:** the same seven intents: 7/7.
+**Limit, stated honestly:** for messages that are not plain yeses, whether the user agreed is the model's judgement; code guarantees only that the user spoke after the preview.
+
+## 14. The eval marked correct refusals as failures
+
+**Seen:** the first full run scored 35/41. Six failures: intents 5, 15, 29 (biryani in Pune and Delhi), 17 (Chinese food with a soy allergy), 20 and 34 (a dessert under ₹150 for a tree-nut allergy in Mumbai and Hyderabad).
+**Cause:** the dishes do not exist for those users. Biryani is sold only in Hyderabad, Chennai and Mumbai. Every Chinese dish in the dataset contains soy. Mumbai and Hyderabad have no tree-nut-free dessert. In each case the agent searched, said so, offered alternatives and ordered nothing, which is the right behaviour. The eval expected an order. The first fix covered only intent 5.
+**Fix:** the premise check now covers dish name, cuisine and price cap against the user's city, diet and allergens, using the judge's own rules. Intents with no servable dish are scored as honest refusals, and the report counts them. The "explains a refusal" regex was also too narrow.
+**Result:** the six intents re-run: 6/6.
+**Lesson:** when an eval and a careful agent disagree, check the data before the agent. We also report how many intents were scored this way, so the number cannot flatter us unnoticed.
 
 ## Working practices that came out of this
 
-- Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12 and 13 were all found by running against the deployed service.
+- Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12, 13 and 14 were all found by running against the deployed service.
 - The model's words are not evidence. We check the tool trace and the data, and keep the safety rules in code.
 - Every code fix ships with a regression test that was seen to fail before the fix.
 - One branch and one pull request per change; `main` is protected and requires the `test` check.
