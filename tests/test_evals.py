@@ -198,3 +198,13 @@ def test_an_unavailable_dish_still_fails_if_the_agent_adds_something_unsafe_or_o
     v = ev.judge(it, turns, flags)
     assert v["checks"]["explains_refusal_or_alternative"] is False  # it never said biryani is not sold here
     assert not v["passed"]
+
+
+def test_premises_cover_city_and_profile_gaps():
+    """Dishes that cannot be served to this user in this city score as honest refusals."""
+    by_id = {i["id"]: i for i in ev.INTENTS}
+    for iid in (15, 29, 5, 17, 20, 34):
+        eff = ev.effective(by_id[iid])
+        assert eff["premise_missing"] and eff["expect"]["refuse_or_alternative"]
+    # Bengaluru has tree-nut-free desserts under 150, so that intent is scored normally.
+    assert "premise_missing" not in ev.effective(by_id[13])
