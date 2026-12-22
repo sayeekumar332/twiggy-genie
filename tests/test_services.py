@@ -274,3 +274,14 @@ def test_carts_are_private_to_their_owner(session, make_user):
     a, b = make_user(), make_user()
     stocked_cart(session, a)
     assert svc.view_cart(session, b)["empty"] is True
+
+
+def test_placed_order_is_delivered_at_the_eta_that_was_promised(session, make_user):
+    u = make_user(budget=None)
+    d = session.scalars(select(Dish).join(Restaurant, Dish.restaurant_id == Restaurant.id)
+                        .where(Restaurant.city == u.city, Restaurant.is_open.is_(True))
+                        .order_by(Dish.price)).first()
+    svc.add_to_cart(session, u, d.id)
+    promised = svc.preview_order(session, u)
+    placed = svc.place_order(session, u, promised["confirmation_id"])
+    assert placed["eta_minutes_remaining"] == promised["eta_minutes"]
