@@ -13,15 +13,16 @@ the model's, guided by the prompt, and the evals measure it.
 from __future__ import annotations
 
 import json
+import secrets
 from typing import Iterator
 
 from sqlalchemy.orm import Session
 
-from .. import schemas, services
+from .. import guardrails, schemas, services
 from ..db import utcnow
 from ..errors import ServiceError
 from ..models import ChatSession, User
-from . import tools
+from . import confirm, tools
 from .llm import LLMError
 from .prompt import build_system_prompt
 
@@ -94,6 +95,36 @@ def _cart(session: Session, user: User) -> dict:
     return schemas.CartView(**services.view_cart(session, user)).model_dump()
 
 
+def _quick_confirmation(session: Session, user: User, chat: ChatSession, messages: list[dict], gate: dict,
+                        decision, mcp_tools: list[dict]) -> Iterator[dict]:
+    """Handle a plain agreement to a waiting preview without the model (see confirm.py)."""
+    kind, payload = decision
+    usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0}
+    if kind == "ask_total":
+        reply = confirm.ask_total_text(payload["total"], guardrails.HIGH_VALUE_THRESHOLD_INR)
+        messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+    else:
+        call_id = "toolu_code_" + secrets.token_hex(10)
+        yield {"type": "tool_call", "id": call_id, "name": "place_order", "input": payload}
+        ok, result = _run_tool(session, user, gate, "place_order", payload, mcp_tools)
+        usage["tool_calls"] = 1
+        yield {"type": "tool_result", "id": call_id, "name": "place_order", "ok": ok, "result": result}
+        reply = confirm.placed_text(result) if ok else confirm.failed_text(result["error"]["message"])
+        if not ok:
+            gate["pending"], gate["since_preview"] = None, None  # that preview is dead; a new one is needed
+        messages.append({"role": "assistant", "content": [{"type": "tool_use", "id": call_id, "name": "place_order",
+                                                           "input": payload}]})
+        messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": call_id,
+                                                      "content": json.dumps(result, ensure_ascii=False),
+                                                      "is_error": not ok}]})
+        messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
+    yield {"type": "text", "text": reply}
+    chat.messages, chat.gate, chat.updated_at = messages, dict(gate), utcnow()
+    session.commit()
+    yield {"type": "cart", "cart": _cart(session, user)}
+    yield {"type": "done", "usage": usage}
+
+
 def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
              mcp_tools: list[dict], max_steps: int = MAX_STEPS) -> Iterator[dict]:
     base_messages = list(chat.messages)
@@ -102,6 +133,10 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     if gate.get("since_preview") is not None:
         gate["since_preview"] += 1
     messages.append({"role": "user", "content": text})
+    decision = confirm.decide(text, gate)
+    if decision is not None:
+        yield from _quick_confirmation(session, user, chat, messages, gate, decision, mcp_tools)
+        return
     api_tools = tools.anthropic_tools(mcp_tools)
     system = build_system_prompt(user, gate, _cart(session, user))
     usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0}

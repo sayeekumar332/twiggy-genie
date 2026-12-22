@@ -119,7 +119,8 @@ def test_orders_above_the_high_value_limit_need_a_second_confirmation(session, c
     def place(m, id):
         return [use(id, "place_order", confirmation_id=last_confirmation_id(m), acknowledged_total=total)]
 
-    events, _ = say(session, u, row, "yes", [lambda m: place(m, "t3"), [text("Please confirm the exact amount.")]], mcp_tools)
+    events, _ = say(session, u, row, "yes, that looks right to me",  # not a plain yes: the model decides, the gate still holds
+                    [lambda m: place(m, "t3"), [text("Please confirm the exact amount.")]], mcp_tools)
     assert results(events, "place_order")[0]["result"]["error"]["code"] == "USER_CONFIRMATION_REQUIRED"
     assert session.scalar(select(func.count()).select_from(Order)) == 0
 
@@ -314,7 +315,7 @@ def test_a_waiting_preview_is_named_in_the_next_turns_system_prompt(session, cha
     assert all("CURRENT STATE" not in c["system"] for c in llm.calls)  # nothing pending during the first turn
     cid = last_confirmation_id(row.messages)
 
-    _, llm = say(session, u, row, "yes", [
+    _, llm = say(session, u, row, "yes, that looks right to me", [  # not a plain yes, so it reaches the model
         lambda m: [use("t3", "place_order", confirmation_id=last_confirmation_id(m))],
         [text("Placed.")],
     ], mcp_tools)
