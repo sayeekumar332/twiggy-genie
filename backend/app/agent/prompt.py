@@ -45,11 +45,14 @@ def _state_note(gate: dict | None) -> str:
     if pending.get("high_value"):
         if since == 1:
             return (f"\nCURRENT STATE\nA preview (total ₹{total}, above the high-value limit) is waiting. The user's "
-                    f"latest message is their first answer. If it agrees, do not place yet: ask them to confirm the exact "
-                    f"amount ₹{total}.\n")
+                    f"latest message is their first answer. If it agrees, do not place yet and call no tools: reply in "
+                    f"text only, asking them to confirm the exact amount ₹{total}. Do not call view_cart, add_to_cart "
+                    f"or preview_order: the cart is already what the preview showed, and a new preview would restart "
+                    f"the confirmations. If they ask for a change, handle that instead.\n")
         return (f"\nCURRENT STATE\nA high-value preview (total ₹{total}) is waiting and the user has been asked for the "
                 f"exact amount. If their latest message confirms it, call place_order now with confirmation_id={cid} "
-                f"and acknowledged_total={total}.\n")
+                f"and acknowledged_total={total}. Do not call view_cart, add_to_cart or preview_order first: that would "
+                f"restart the confirmations. If they ask for a change, handle that instead.\n")
     return (f"\nCURRENT STATE\nA preview (total ₹{total}) was shown and is waiting for the user's answer. Their latest "
             f"message is that answer. If it agrees, call place_order now with confirmation_id={cid}. Do not call "
             f"view_cart, add_to_cart or preview_order: the cart is already what the preview showed. If it declines or "
