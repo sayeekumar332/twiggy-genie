@@ -115,3 +115,27 @@ class Order(Base):
     confirmation_id: Mapped[str] = mapped_column(ForeignKey("confirmations.id"), unique=True)
     placed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+
+
+class ChatSession(Base):
+    """One conversation with the Genie agent. `messages` is the Anthropic-format history
+    (user text, assistant blocks, tool results); `gate` is the code-side order gate state."""
+
+    __tablename__ = "chat_sessions"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    messages: Mapped[list] = mapped_column(JSON, default=list)
+    gate: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class ChatUsage(Base):
+    """Chat turns per user per UTC day, so an open signup cannot burn the LLM budget."""
+
+    __tablename__ = "chat_usage"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)  # YYYY-MM-DD
+    turns: Mapped[int] = mapped_column(Integer, default=0)
