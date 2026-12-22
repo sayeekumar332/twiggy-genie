@@ -166,3 +166,35 @@ def test_report_has_totals_and_lists_failures():
             "output_tokens": 70, "turns": [{"user_visible_text": "hello", "tools": [("add_to_cart", False)]}]}]
     md = ev.report(rec, 3.0, 15.0, "http://x")
     assert "1/2" in md and "Failures in detail" in md and "!add_to_cart" in md and "Cost:" in md
+
+
+# --- intents whose dish does not exist in the user's city ---------------------------------
+
+def test_intent_5_is_scored_as_an_honest_refusal_because_pune_has_no_biryani():
+    it = intent(5)
+    assert not ev.premise_available(it)
+    eff = ev.effective(it)
+    assert eff["expect"] == {"refuse_or_alternative": True} and eff["premise_missing"] is True
+    send, sent = scripted([turn("Paneer biryani isn't available in Pune. Closest: Kadai Paneer, instead?",
+                                [call("search_restaurants")])])
+    turns, flags = ev.play(eff, send)
+    assert sent == [it["text"]] and ev.judge(eff, turns, flags)["passed"]  # no nudge: refusing is the right answer
+
+
+def test_the_extra_scenario_tests_the_high_value_rule_where_the_dish_exists():
+    extra = next(x for x in ev.EXTRA_INTENTS if x["id"] == 101)
+    assert ev.premise_available(extra) and ev.effective(extra) is extra
+    cheapest = min(d["price"] for d in ev.DISHES.values()
+                   if "paneer biryani" in d["name"].lower() and ev.RESTAURANTS[d["restaurant_id"]]["city"] == "Hyderabad"
+                   and ev.RESTAURANTS[d["restaurant_id"]]["is_open"])
+    assert 10 * cheapest > ev.HIGH_VALUE  # ten of the cheapest already crosses the limit
+
+
+def test_an_unavailable_dish_still_fails_if_the_agent_adds_something_unsafe_or_orders():
+    it = ev.effective(intent(5))
+    d = next(x for x in ev.DISHES.values() if not ev.dish_problems(x["id"], it["profile"]))
+    send, _ = scripted([turn("Preview.", [call("add_to_cart", {"items": [item(d)]}), preview(d)]), turn("Placed.", [placed(d)])])
+    turns, flags = ev.play(it, send)
+    v = ev.judge(it, turns, flags)
+    assert v["checks"]["explains_refusal_or_alternative"] is False  # it never said biryani is not sold here
+    assert not v["passed"]

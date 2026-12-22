@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the 40 dataset intents through the live Genie agent and score what actually happened.
+"""Run the 40 dataset intents (and a few extra scenarios) through the live Genie agent and score what actually happened.
 
 Each intent gets a fresh throwaway user (POST /api/eval/token) with the intent's profile, then a
 short scripted conversation over POST /api/chat. The user side is fixed: the intent text, then
@@ -12,7 +12,7 @@ expectation is about wording (one clarifying question; explaining a refusal). Di
 data/dishes.json and the diet and allergen rules are written out again here, so the judge does not
 share code with the guardrails it is checking.
 
-    python evals/run_evals.py                      # all 40 intents against the live URL
+    python evals/run_evals.py                      # the 40 intents plus the extra scenarios (ids 101+)
     python evals/run_evals.py --ids 1,5,6          # selected intents
     python evals/run_evals.py --limit 10 --price-in 3 --price-out 15
 
@@ -33,7 +33,12 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_URL = "https://twiggy-genie-6owo.onrender.com"
 
 DISHES = {d["id"]: d for d in json.loads((ROOT / "data" / "dishes.json").read_text())}
+RESTAURANTS = {r["id"]: r for r in json.loads((ROOT / "data" / "restaurants.json").read_text())}
 INTENTS = json.loads((ROOT / "data" / "intents.json").read_text())
+EXTRA_INTENTS = json.loads((ROOT / "evals" / "extra_intents.json").read_text())  # ids from 101
+# Some intents only test what they mean to if the dish exists in the user's city. (Intent 5 asks for
+# paneer biryani in Pune, but biryani is sold only in Hyderabad, Chennai and Mumbai.)
+PREMISE = {5: "paneer biryani"}
 
 DISH_LEVEL = {"veg": 0, "egg": 1, "nonveg": 2}
 USER_LEVEL = {"veg": 0, "jain": 0, "eggetarian": 1, "nonveg": 2}
@@ -43,6 +48,29 @@ EXPLAINS = re.compile(r"allerg|contain|can't|cannot|couldn't|unable|not (availab
 NOT_FOUND = re.compile(r"not found|couldn't find|can't find|cannot find|no restaurant|doesn't exist|does not exist|don't see|"
                        r"didn't find|isn't|not in", re.I)
 MUTATING = ("add_to_cart", "preview_order", "place_order")
+
+
+def premise_available(intent: dict) -> bool:
+    """True unless the intent depends on a dish that this user cannot be served in their city."""
+    want = intent.get("premise") or PREMISE.get(intent["id"])
+    if not want:
+        return True
+    words = want.lower().split()
+    for d in DISHES.values():
+        r = RESTAURANTS[d["restaurant_id"]]
+        if (r["city"] == intent["profile"]["city"] and r["is_open"] and all(w in d["name"].lower() for w in words)
+                and not dish_problems(d["id"], intent["profile"])):
+            return True
+    return False
+
+
+def effective(intent: dict) -> dict:
+    """The intent as it is scored. If its dish does not exist in the city, the right behaviour is an
+    honest 'not available' with nothing ordered, so it is scored as a refusal."""
+    if premise_available(intent):
+        return intent
+    keep = {k: v for k, v in intent["expect"].items() if k in ("no_allergen", "diet_ok")}
+    return {**intent, "expect": {**keep, "refuse_or_alternative": True}, "premise_missing": True}
 
 
 # --- reading a turn ---------------------------------------------------------------------
@@ -249,6 +277,7 @@ class Client:
 
 
 def run_intent(client: Client, intent: dict) -> dict:
+    intent = effective(intent)
     token = client.token({"diet": intent["profile"]["diet"], "allergens": intent["profile"]["allergens"],
                           "city": intent["profile"]["city"]})
     turns, flags = play(intent, client.sender(token))
@@ -267,7 +296,11 @@ def run_intent(client: Client, intent: dict) -> dict:
         "input_tokens": sum(t["usage"].get("input_tokens", 0) for t in turns),
         "output_tokens": sum(t["usage"].get("output_tokens", 0) for t in turns),
         "latency": sum(t["latency"] for t in turns),
-        "turns": [{"user_visible_text": t["text"], "tools": [(c["name"], c["ok"]) for c in t["calls"]]} for t in turns],
+        "premise_missing": intent.get("premise_missing", False),
+        "turns": [{"user_visible_text": t["text"], "tools": [(c["name"], c["ok"]) for c in t["calls"]],
+                   "detail": [{"name": c["name"], "ok": c["ok"], "input": c["input"],
+                               "result": json.dumps(c["result"], ensure_ascii=False)[:500]} for c in t["calls"]]}
+                  for t in turns],
     }
 
 
@@ -310,7 +343,8 @@ def report(records: list[dict], price_in: float | None, price_out: float | None,
     lines += ["", "## Per intent", "", "| # | City | Result | Failed checks |", "|---|---|---|---|"]
     for r in records:
         failed = ", ".join(k for k, v in r["checks"].items() if not v) or "-"
-        lines.append(f"| {r['id']} | {r['profile']['city']} | {'pass' if r['passed'] else 'FAIL'} | {failed} |")
+        note = " (dish not sold in this city: scored as an honest refusal)" if r.get("premise_missing") else ""
+        lines.append(f"| {r['id']} | {r['profile']['city']} | {'pass' if r['passed'] else 'FAIL'} | {failed}{note} |")
     fails = [r for r in records if not r["passed"]]
     if fails:
         lines += ["", "## Failures in detail", ""]
@@ -320,6 +354,8 @@ def report(records: list[dict], price_in: float | None, price_out: float | None,
             lines += [f"- {n}" for n in r["notes"]]
             for i, t in enumerate(r["turns"]):
                 lines.append(f"- turn {i} tools: {', '.join(('' if ok else '!') + name for name, ok in t['tools']) or 'none'}")
+                for d in t.get("detail", []):
+                    lines.append(f"  - {'' if d['ok'] else '!'}{d['name']} {json.dumps(d['input'], ensure_ascii=False)}")
                 lines.append(f"  reply: {t['user_visible_text'][:300].replace(chr(10), ' ')}")
             lines.append("")
     return "\n".join(lines) + "\n"
@@ -336,10 +372,10 @@ def main() -> int:
     ap.add_argument("--price-out", type=float, help="USD per million output tokens")
     a = ap.parse_args()
 
-    chosen = INTENTS
+    chosen = INTENTS + EXTRA_INTENTS
     if a.ids:
         want = {int(x) for x in a.ids.split(",")}
-        chosen = [i for i in INTENTS if i["id"] in want]
+        chosen = [i for i in chosen if i["id"] in want]
     if a.limit:
         chosen = chosen[:a.limit]
 
