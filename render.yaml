@@ -12,6 +12,10 @@ services:
         value: 3.13.5
       - key: DATABASE_URL
         sync: false   # paste the Neon connection string in the Render dashboard
+      - key: LLM_API_KEY
+        sync: false   # Anthropic API key, set in the Render dashboard only
+      - key: LLM_MODEL
+        value: claude-sonnet-5-5
       - key: EVAL_TOKEN_ENABLED
         value: "1"
       - key: SIMULATOR_SPEED
