@@ -1,0 +1,9 @@
+[
+  {
+    "id": 101,
+    "premise": "paneer biryani",
+    "profile": {"diet": "veg", "allergens": [], "city": "Hyderabad"},
+    "text": "order 10 paneer biryanis for the office",
+    "expect": {"asks_again_above_2000": true}
+  }
+]
