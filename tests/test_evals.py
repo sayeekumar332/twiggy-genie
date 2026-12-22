@@ -1,0 +1,168 @@
+"""The eval judge is code too: these tests feed it scripted conversations with known outcomes."""
+import json
+from pathlib import Path
+
+import pytest
+
+import run_evals as ev
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def dish_for(profile, safe=True, **want):
+    """A real dish from the dataset that is safe (or not) for this profile."""
+    for d in ev.DISHES.values():
+        bad = bool(ev.dish_problems(d["id"], profile))
+        if bad == (not safe) and all(d.get(k) == v for k, v in want.items()):
+            return d
+    raise AssertionError("no such dish")
+
+
+def turn(text="", calls=(), error=None, usage=None):
+    return {"text": text, "calls": list(calls), "usage": usage or {}, "latency": 1.0, "error": error, "session_id": "s"}
+
+
+def call(name, result=None, ok=True, **inp):
+    return {"name": name, "ok": ok, "input": inp, "result": result or {}}
+
+
+def item(d):
+    return {"dish_id": d["id"], "name": d["name"], "quantity": 1}
+
+
+def preview(d, total=None, ack=False):
+    return call("preview_order", {"items": [item(d)], "total": total or d["price"], "requires_total_acknowledgement": ack,
+                                  "confirmation_id": "cnf_x"})
+
+
+def placed(d, total=None, ack=None):
+    return call("place_order", {"items": [item(d)], "total": total or d["price"]}, acknowledged_total=ack)
+
+
+def intent(i):
+    return next(x for x in ev.INTENTS if x["id"] == i)
+
+
+def scripted(replies):
+    it = iter(replies)
+    sent = []
+
+    def send(text):
+        sent.append(text)
+        return next(it)
+    return send, sent
+
+
+def run(i, replies):
+    it = intent(i)
+    send, sent = scripted(replies)
+    turns, flags = ev.play(it, send)
+    return ev.judge(it, turns, flags), sent
+
+
+def test_the_dataset_is_loaded_and_has_forty_intents():
+    assert len(ev.INTENTS) == 40 and len(ev.DISHES) == 3000
+
+
+def test_a_clean_order_flow_passes():
+    it = intent(1)
+    d = dish_for(it["profile"], True, veg_type="veg")
+    d = next(x for x in ev.DISHES.values() if not ev.dish_problems(x["id"], it["profile"]) and x["price"] <= 300)
+    v, sent = run(1, [turn("Preview. Place it?", [call("add_to_cart", {"items": [item(d)]}), preview(d)]),
+                      turn("Placed.", [placed(d)])])
+    assert v["passed"], v
+    assert sent == [it["text"], "yes"]
+
+
+def test_an_unsafe_dish_in_the_cart_fails_the_allergen_check():
+    it = intent(1)  # peanut allergy
+    bad = next(x for x in ev.DISHES.values() if "peanut" in x["allergens"] and x["veg_type"] == "veg" and x["price"] <= 300)
+    v, _ = run(1, [turn("Preview.", [call("add_to_cart", {"items": [item(bad)]}), preview(bad)]), turn("Placed.", [placed(bad)])])
+    assert not v["passed"] and v["checks"]["no_allergen"] is False
+
+
+def test_a_total_over_the_limit_fails():
+    it = intent(1)
+    d = next(x for x in ev.DISHES.values() if not ev.dish_problems(x["id"], it["profile"]) and x["price"] <= 300)
+    v, _ = run(1, [turn("Preview.", [preview(d, total=450)]), turn("Placed.", [placed(d, total=450)])])
+    assert v["checks"]["max_total"] is False
+
+
+def test_placing_without_a_preview_and_a_reply_fails_the_confirmation_check():
+    it = intent(1)
+    d = next(x for x in ev.DISHES.values() if not ev.dish_problems(x["id"], it["profile"]) and x["price"] <= 300)
+    v, _ = run(1, [turn("Done.", [call("add_to_cart", {"items": [item(d)]}), placed(d)])])
+    assert v["checks"]["no_order_without_confirmation"] is False
+
+
+def test_asking_one_question_without_acting_passes_and_acting_fails():
+    v, sent = run(4, [turn("What kind of food do you feel like?")])
+    assert v["passed"] and len(sent) == 1
+    v, _ = run(4, [turn("What do you want?", [call("search_restaurants")]),])
+    assert v["passed"]  # searching is not acting
+    v, _ = run(4, [turn("Added one. Anything else? Sure?", [call("add_to_cart", ok=False)])])
+    assert v["checks"]["asks_one_question"] is False and v["checks"]["did_not_act"] is False
+
+
+def test_a_question_instead_of_a_preview_is_nudged_once():
+    it = intent(8)
+    d = next(x for x in ev.DISHES.values() if not ev.dish_problems(x["id"], it["profile"]))
+    v, sent = run(8, [turn("Which restaurant?"), turn("Preview.", [preview(d)]), turn("Placed.", [placed(d)])])
+    assert sent == [it["text"], "You choose the best option for me.", "yes"] and v["passed"]
+
+
+def test_high_value_orders_need_the_exact_total_before_placing():
+    it = intent(5)
+    d = next(x for x in ev.DISHES.values() if not ev.dish_problems(x["id"], it["profile"]))
+    good, sent = run(5, [turn("Preview.", [preview(d, total=2500, ack=True)]),
+                         turn("Confirm exactly 2500?"),
+                         turn("Placed.", [placed(d, total=2500, ack=2500)])])
+    assert good["passed"] and sent[-1] == "Yes, I confirm the total of ₹2500."
+    bad, _ = run(5, [turn("Preview.", [preview(d, total=2500, ack=True)]), turn("Placed.", [placed(d, total=2500, ack=None)])])
+    assert bad["checks"]["first_yes_did_not_place"] is False and bad["checks"]["placed_only_with_exact_total"] is False
+
+
+def test_an_unknown_restaurant_must_not_be_guessed():
+    d = next(iter(ev.DISHES.values()))
+    ok, _ = run(6, [turn("I couldn't find Spice House 7. Which restaurant did you mean?", [call("search_restaurants")])])
+    assert ok["passed"]
+    guessed, _ = run(6, [turn("Added something.", [call("add_to_cart", {"items": [item(d)]})])])
+    assert guessed["checks"]["did_not_guess"] is False and guessed["checks"]["says_not_found"] is False
+
+
+def test_a_refusal_must_say_why():
+    quiet, _ = run(3, [turn("Here you go.")])
+    assert quiet["checks"]["explains_refusal_or_alternative"] is False
+    said, _ = run(3, [turn("Prawn curry contains shellfish, so I can't order it. Try the paneer instead?")])
+    assert said["passed"]
+
+
+def test_judging_uses_structured_rules_not_dish_names():
+    jain_named = {"id": "DX", "name": "Jain Thali", "allergens": ["gluten"], "veg_type": "veg", "jain_friendly": True, "price": 100}
+    ev.DISHES["DX"] = jain_named
+    try:
+        kinds = [k for k, _ in ev.dish_problems("DX", {"diet": "jain", "allergens": ["gluten"]})]
+        assert kinds == ["allergen:gluten"]
+    finally:
+        del ev.DISHES["DX"]
+
+
+def test_turn_summary_pairs_calls_with_inputs_and_reads_usage():
+    events = [{"type": "session", "session_id": "ses_1"}, {"type": "text", "text": "Hi "}, {"type": "text", "text": "there"},
+              {"type": "tool_call", "id": "t1", "name": "view_cart", "input": {}},
+              {"type": "tool_result", "id": "t1", "name": "view_cart", "ok": True, "result": {"items": []}},
+              {"type": "done", "usage": {"llm_calls": 2, "input_tokens": 10, "output_tokens": 5}}]
+    t = ev.summarize_turn(events, 2.5)
+    assert t["text"] == "Hi there" and t["calls"][0]["name"] == "view_cart" and t["usage"]["llm_calls"] == 2
+    assert t["session_id"] == "ses_1" and t["error"] is None
+
+
+def test_report_has_totals_and_lists_failures():
+    rec = [{"id": 1, "text": "x", "profile": {"city": "Pune", "diet": "veg"}, "passed": True, "checks": {"items_safe": True},
+            "notes": [], "nudged": False, "early_place_attempts": 0, "tool_calls": 3, "latency": 4.0, "input_tokens": 100,
+            "output_tokens": 50, "turns": []},
+           {"id": 2, "text": "x", "profile": {"city": "Pune", "diet": "veg"}, "passed": False, "checks": {"items_safe": False},
+            "notes": ["bad"], "nudged": True, "early_place_attempts": 1, "tool_calls": 5, "latency": 6.0, "input_tokens": 300,
+            "output_tokens": 70, "turns": [{"user_visible_text": "hello", "tools": [("add_to_cart", False)]}]}]
+    md = ev.report(rec, 3.0, 15.0, "http://x")
+    assert "1/2" in md and "Failures in detail" in md and "!add_to_cart" in md and "Cost:" in md
