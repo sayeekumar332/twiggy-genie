@@ -1,0 +1,125 @@
+"""Plain agreements to a waiting preview are handled in code; everything else reaches the model."""
+import pytest
+from sqlalchemy import func, select
+
+from app.agent import confirm
+from app.models import Confirmation, Order
+
+from fakes import FakeLLM, text, use
+from test_agent import chat, dish, mcp_tools, results, say  # noqa: F401  (fixtures and helpers)
+
+
+@pytest.mark.parametrize("msg", [
+    "yes", "Yes.", "YES!", "y", "yeah", "yep", "ok", "okay", "sure", "confirm", "confirmed", "yes please", "yes, please",
+    "go ahead", "yes go ahead", "place it", "place the order", "place this order", "order it", "yes, place the order",
+    "do it", "proceed", "ok go ahead", "yes confirm",
+])
+def test_plain_agreements_are_recognised(msg):
+    assert confirm.is_plain_yes(msg)
+
+
+@pytest.mark.parametrize("msg", [
+    "", "no", "no thanks", "not yet", "wait", "cancel", "yes but make it spicy", "yes and add a coke", "yes, two of them",
+    "make it two", "what is the total?", "yes, cancel it", "ok but cheaper", "yes " * 20, "can you place it later",
+    "I said yes to the other one", "yes, change the restaurant",
+])
+def test_anything_else_is_left_to_the_model(msg):
+    assert not confirm.is_plain_yes(msg)
+
+
+@pytest.mark.parametrize("msg,ok", [
+    ("Yes, I confirm the total of ₹3430.", True), ("yes 3430", True), ("ok, 3,430", True), ("Confirm ₹3430", True),
+    ("yes", False), ("yes ₹3000", False), ("no, 3430 is too much", False), ("yes but change it, 3430", False),
+    ("cancel, 3430", False),
+])
+def test_amount_confirmation_needs_the_exact_total_and_no_hedging(msg, ok):
+    assert confirm.confirms_amount(msg, 3430) is ok
+
+
+def test_a_plain_yes_places_the_order_without_calling_the_model(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "order the cheapest", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=1)], [use("t2", "preview_order")], [text("Place it?")],
+    ], mcp_tools)
+    events, llm = say(session, u, row, "yes", [], mcp_tools)  # an empty script: any model call would fail
+    assert llm.calls == []
+    placed = results(events, "place_order")[0]
+    assert placed["ok"] and placed["result"]["status"] == "PLACED"
+    assert [e["type"] for e in events] == ["tool_call", "tool_result", "text", "cart", "done"]
+    assert session.scalar(select(func.count()).select_from(Order)) == 1
+    reply = next(e["text"] for e in events if e["type"] == "text")
+    assert placed["result"]["order_id"] in reply and d.name in reply
+    assert events[-2]["cart"]["empty"] is True and row.gate["pending"] is None
+    # the next turn's model sees the order id in the history, so "cancel it" can work
+    _, llm = say(session, u, row, "cancel it", [[text("ok")]], mcp_tools)
+    assert placed["result"]["order_id"] in str(llm.calls[0]["messages"])
+
+
+def test_the_code_path_still_goes_through_the_gate_and_the_service(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "order the cheapest", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=1)], [use("t2", "preview_order")], [text("Place it?")],
+    ], mcp_tools)
+    session.query(Confirmation).update({Confirmation.expires_at: Confirmation.created_at})  # expire the preview
+    session.commit()
+    events, llm = say(session, u, row, "yes", [], mcp_tools)
+    assert llm.calls == [] and results(events, "place_order")[0]["ok"] is False
+    assert session.scalar(select(func.count()).select_from(Order)) == 0
+    assert "couldn't place" in next(e["text"] for e in events if e["type"] == "text")
+    assert row.gate["pending"] is None  # a dead preview does not stay pending
+
+
+def test_a_yes_with_a_change_goes_to_the_model(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "order the cheapest", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=1)], [use("t2", "preview_order")], [text("Place it?")],
+    ], mcp_tools)
+    events, llm = say(session, u, row, "yes but make it two", [
+        [use("t3", "add_to_cart", dish_id=d.id, quantity=2, mode="set")], [text("Updated to two. Place it?")],
+    ], mcp_tools)
+    assert len(llm.calls) == 2 and not results(events, "place_order")
+    assert session.scalar(select(func.count()).select_from(Order)) == 0
+
+
+def test_a_plain_yes_with_nothing_pending_goes_to_the_model(session, chat, mcp_tools):
+    u, row = chat
+    events, llm = say(session, u, row, "yes", [[text("Yes to what?")]], mcp_tools)
+    assert len(llm.calls) == 1 and not results(events, "place_order")
+
+
+def test_high_value_orders_are_confirmed_in_code_in_two_steps(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session, expensive=True)
+    qty = 20
+    total = d.price * qty
+    assert total > 2000
+    say(session, u, row, "20 of the priciest", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=qty)], [use("t2", "preview_order")], [text("Place it?")],
+    ], mcp_tools)
+
+    events, llm = say(session, u, row, "yes", [], mcp_tools)  # first agreement: ask for the amount, no tools
+    assert llm.calls == [] and not results(events, "place_order")
+    assert f"₹{total}" in next(e["text"] for e in events if e["type"] == "text")
+    assert session.scalar(select(func.count()).select_from(Order)) == 0
+
+    events, llm = say(session, u, row, "yes", [], mcp_tools)  # a bare yes again is not the exact amount
+    assert llm.calls == [] and not results(events, "place_order")
+
+    events, llm = say(session, u, row, f"Yes, I confirm the total of ₹{total}.", [], mcp_tools)
+    assert llm.calls == [] and results(events, "place_order")[0]["ok"] is True
+    assert session.scalar(select(func.count()).select_from(Order)) == 1
+
+
+def test_a_wrong_amount_does_not_place_a_high_value_order(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session, expensive=True)
+    say(session, u, row, "20 of the priciest", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=20)], [use("t2", "preview_order")], [text("Place it?")],
+    ], mcp_tools)
+    say(session, u, row, "yes", [], mcp_tools)
+    events, llm = say(session, u, row, "yes, ₹100", [[text("That is not the total.")]], mcp_tools)  # reaches the model
+    assert len(llm.calls) == 1 and not results(events, "place_order")
+    assert session.scalar(select(func.count()).select_from(Order)) == 0

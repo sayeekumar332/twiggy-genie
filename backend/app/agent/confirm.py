@@ -1,0 +1,70 @@
+"""Deterministic handling of the clearest confirmations.
+
+Placing an order is the step that matters most, and "did the user just say yes?" is easy to
+decide for the plain cases. So when a preview is waiting and the user's whole message is a plain
+agreement, the loop places the order itself (through the same gate and service checks as a model
+call would pass). Above the high-value limit it asks for the exact amount, and places only when
+the next message contains that amount. Anything else ("yes, but make it spicy", "make it two",
+"what is the total?", a refusal) is left to the model.
+"""
+from __future__ import annotations
+
+import re
+
+_FILLER = r"(?:please|pls|thanks|thank you|now|then)"
+_YES = r"(?:yes|yeah|yep|yup|y|ok|okay|sure|confirm|confirmed|correct|proceed|go ahead|do it|go for it)"
+_PLACE = r"(?:place|order|send)(?: the| this| my)?(?: order)?(?: it)?"
+_PLAIN_YES = re.compile(
+    rf"^(?:{_YES}|{_PLACE})(?:[ ,.!]+(?:{_YES}|{_PLACE}|{_FILLER}))*[ ,.!]*$", re.I)
+_AGREES = re.compile(r"\b(yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|correct|right|proceed|go ahead|place|order)\b", re.I)
+_REFUSES = re.compile(r"\b(no|not|don't|dont|do not|cancel|stop|wait|hold|change|instead|but|except|without)\b", re.I)
+
+
+def is_plain_yes(text: str) -> bool:
+    t = text.strip().lower()
+    return bool(t) and len(t) <= 40 and bool(_PLAIN_YES.match(t))
+
+
+def confirms_amount(text: str, total: int) -> bool:
+    """An agreement that contains the exact total, e.g. 'Yes, I confirm the total of ₹3430'."""
+    if len(text) > 200 or not _AGREES.search(text) or _REFUSES.search(text):
+        return False
+    numbers = [int(n.replace(",", "")) for n in re.findall(r"\d[\d,]*", text) if n.replace(",", "").isdigit()]
+    return total in numbers
+
+
+def decide(text: str, gate: dict):
+    """What to do with this user message, or None to leave it to the model.
+
+    ("place", args)            place the pending order now
+    ("ask_total", pending)     ask for the exact amount (high-value order, first agreement)
+    """
+    pending, since = gate.get("pending"), gate.get("since_preview")
+    if not pending or since is None or since < 1:
+        return None
+    if not pending.get("high_value"):
+        return ("place", {"confirmation_id": pending["confirmation_id"]}) if is_plain_yes(text) else None
+    if since >= 2 and confirms_amount(text, pending["total"]):
+        return ("place", {"confirmation_id": pending["confirmation_id"], "acknowledged_total": pending["total"]})
+    if is_plain_yes(text) or confirms_amount(text, pending["total"]):
+        return ("ask_total", pending)
+    return None
+
+
+def placed_text(order: dict) -> str:
+    lines = [f"- {i['quantity']} x {i['name']}: ₹{i['unit_price'] * i['quantity']}" for i in order["items"]]
+    eta = order.get("eta_minutes_remaining")
+    return "\n".join(["Your order is placed.", "", f"- Restaurant: {order['restaurant']['name']}", *lines,
+                      f"- Total: ₹{order['total']}",
+                      *([f"- ETA: about {eta} minutes"] if eta else []),
+                      f"- Order id: {order['order_id']}"])
+
+
+def ask_total_text(total: int, limit: int) -> str:
+    return (f"The total is ₹{total}, above ₹{limit}, so I need you to confirm the exact amount. "
+            f"Reply with it to place the order, for example: Yes, ₹{total}.")
+
+
+def failed_text(message: str) -> str:
+    return (f"I couldn't place the order: {message} Nothing was ordered. "
+            f"Tell me if you'd like me to prepare a fresh preview.")
