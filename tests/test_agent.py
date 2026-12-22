@@ -394,3 +394,30 @@ def test_earlier_turns_thinking_is_not_sent_but_the_current_turns_is(session, ch
     assert second[-2]["role"] == "assistant" and second[-2]["content"][0] == _thinking("s3")
     earlier = [b for m in second[:-2] if m["role"] == "assistant" for b in m["content"]]
     assert not any(b.get("type") == "thinking" for b in earlier)
+
+
+# --- the pending-preview note, high-value wording -------------------------------------------
+
+def _gate(since, high):
+    return {"since_preview": since, "pending": {"confirmation_id": "cnf_abc", "total": 3430, "high_value": high}}
+
+
+def test_high_value_note_after_the_first_yes_asks_for_text_only():
+    from app.agent.prompt import _state_note
+    note = _state_note(_gate(1, True))
+    assert "call no tools" in note and "3430" in note
+    assert "Do not call view_cart, add_to_cart or preview_order" in note
+    assert "place_order" not in note.replace("do not place yet", "")  # nothing invites placing yet
+
+
+def test_high_value_note_after_the_amount_is_confirmed_names_the_id_and_the_total():
+    from app.agent.prompt import _state_note
+    note = _state_note(_gate(2, True))
+    assert "confirmation_id=cnf_abc" in note and "acknowledged_total=3430" in note
+    assert "Do not call view_cart, add_to_cart or preview_order first" in note
+
+
+def test_no_note_without_a_pending_preview_or_before_the_user_has_replied():
+    from app.agent.prompt import _state_note
+    assert _state_note({}) == "" and _state_note({"since_preview": None, "pending": None}) == ""
+    assert _state_note(_gate(0, True)) == ""
