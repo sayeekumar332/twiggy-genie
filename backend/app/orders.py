@@ -25,8 +25,12 @@ def _speed() -> float:
 
 
 def schedule_minutes(order: Order) -> dict[str, float]:
-    """Minute (since placement) at which each status begins."""
-    prep_ends = PREP_START_AFTER_MIN + order.prep_minutes
+    """Minute (since placement) at which each status begins.
+
+    Delivery lands at prep_minutes + travel_minutes, the ETA promised in search, cart and
+    preview (the dataset's definition). Accepting and starting the kitchen happen inside that
+    window, not on top of it."""
+    prep_ends = max(order.prep_minutes, PREP_START_AFTER_MIN + 1)
     return {
         "PLACED": 0,
         "ACCEPTED": ACCEPT_AFTER_MIN,
