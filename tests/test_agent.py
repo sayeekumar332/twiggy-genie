@@ -343,3 +343,54 @@ def test_adding_to_the_cart_clears_the_pending_preview(session, chat, mcp_tools)
     assert "CURRENT STATE" in llm.calls[0]["system"]
     _, llm = say(session, u, row, "ok", [[text("Anything else?")]], mcp_tools)
     assert "CURRENT STATE" not in llm.calls[0]["system"]
+
+
+# --- the cart snapshot: leftovers from earlier chats are visible to the model ---------------
+
+def test_system_prompt_lists_the_cart_left_from_an_earlier_chat(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "add one", [[use("t1", "add_to_cart", dish_id=d.id, quantity=1)], [text("Added.")]], mcp_tools)
+    restaurant = session.get(Restaurant, d.restaurant_id)
+
+    other = ChatSession(id="ses_other", user_id=u.id, messages=[], gate={})  # a brand-new chat, same user
+    session.add(other)
+    session.commit()
+    _, llm = say(session, u, other, "hi", [[text("Hello.")]], mcp_tools)
+    system = llm.calls[0]["system"]
+    assert "CART AT THE START OF THIS TURN" in system
+    assert d.id in system and restaurant.name in system
+
+
+def test_system_prompt_says_when_the_cart_is_empty(session, chat, mcp_tools):
+    u, row = chat
+    _, llm = say(session, u, row, "hi", [[text("Hello.")]], mcp_tools)
+    assert "CART AT THE START OF THIS TURN\nEmpty." in llm.calls[0]["system"]
+
+
+# --- thinking blocks are bound to the prompt: only the current turn's are sent back ---------
+
+def _thinking(sig):
+    return {"type": "thinking", "thinking": "hm", "signature": sig}
+
+
+def test_earlier_turns_thinking_is_not_sent_but_the_current_turns_is(session, chat, mcp_tools):
+    u, row = chat
+    d = dish(session)
+    say(session, u, row, "add one", [
+        [_thinking("s1"), use("t1", "add_to_cart", dish_id=d.id, quantity=1)],
+        [_thinking("s2"), text("Added. Anything else?")],
+    ], mcp_tools)
+    assert any(b["type"] == "thinking" for m in row.messages if m["role"] == "assistant"
+               for b in m["content"])  # stored history keeps it
+
+    _, llm = say(session, u, row, "show my cart", [
+        [_thinking("s3"), use("t2", "view_cart")],
+        [text("Here it is.")],
+    ], mcp_tools)
+    first = llm.calls[0]["messages"]
+    assert not any(b.get("type") == "thinking" for m in first if m["role"] == "assistant" for b in m["content"])
+    second = llm.calls[1]["messages"]  # same turn, after a tool ran: its own thinking goes back
+    assert second[-2]["role"] == "assistant" and second[-2]["content"][0] == _thinking("s3")
+    earlier = [b for m in second[:-2] if m["role"] == "assistant" for b in m["content"]]
+    assert not any(b.get("type") == "thinking" for b in earlier)

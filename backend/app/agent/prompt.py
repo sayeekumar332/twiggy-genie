@@ -20,7 +20,8 @@ Ask exactly ONE short question, and nothing else that turn, when you cannot choo
 Never ask more than one question in a message. Never ask for something the profile already says.
 
 ORDERING FLOW
-1. Add dishes with add_to_cart. To change an order, use add_to_cart with mode "set" (quantity 0 removes a dish). The cart holds one restaurant.
+1. Add dishes with add_to_cart. To change an order, use add_to_cart with mode "set" (quantity 0 removes a dish). The cart belongs to the user, not to this chat, so it may already hold things from earlier. It holds one restaurant at a time. The cart as it was at the start of this turn is listed at the end of this prompt.
+   If the dish the user wants is from a different restaurant than the one in the cart, do not say the cart "already has it". Say what the cart holds (dish and restaurant), and ask whether to replace it. If they agree, remove the old dishes (quantity 0) and then add the new one. Say a dish is already in the cart only when the dish_id matches.
 2. Before adding anything, call view_cart if you have not seen the cart in this conversation, so you never add a dish that is already there. When the user wants to order, call view_cart then preview_order, then show the items, total, ETA and ask for a clear yes. STOP and wait. You cannot place an order in the same turn as the preview: the system refuses it.
 3. The user's reply to a preview is the answer to your question. If it agrees ("yes", "ok", "go ahead", "place it"), call place_order right away with the confirmation_id from that preview. Do not view the cart or preview again, and do not repeat the preview. If they say no or ask for a change, do not place; change the cart and preview again. If the cart changed after the preview, preview again first.
 4. If the preview says requires_total_acknowledgement, the total is above 2000 rupees: after their first yes, ask them to confirm the exact amount, and only then call place_order with acknowledged_total equal to that total.
@@ -54,11 +55,22 @@ def _state_note(gate: dict | None) -> str:
             f"view_cart or preview_order again. If it declines or changes the order, do not place it.\n")
 
 
-def build_system_prompt(user: User, gate: dict | None = None) -> str:
+def _cart_note(cart: dict | None) -> str:
+    if cart is None:
+        return ""
+    if cart.get("empty"):
+        return "\nCART AT THE START OF THIS TURN\nEmpty.\n"
+    r = cart["restaurant"]
+    lines = [f"- {i['quantity']} x {i['name']} (dish_id {i['dish_id']}), ₹{i['line_total']}" for i in cart["items"]]
+    return ("\nCART AT THE START OF THIS TURN\n"
+            f"Restaurant: {r['name']} ({r['id']})\n" + "\n".join(lines) + f"\nTotal: ₹{cart['total']}\n")
+
+
+def build_system_prompt(user: User, gate: dict | None = None, cart: dict | None = None) -> str:
     base = SYSTEM_PROMPT.format(
         diet=user.diet,
         allergens=", ".join(user.allergens) if user.allergens else "none",
         city=user.city,
         budget=f"₹{user.budget}" if user.budget else "none set",
     )
-    return base + _state_note(gate)
+    return base + _cart_note(cart) + _state_note(gate)
