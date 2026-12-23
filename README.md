@@ -21,6 +21,7 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 | Genie agent and chat page (streaming, tool trace, cart panel) | Done |
 | Plain "yes" after a preview is confirmed by code, not by the model | Done |
 | Evals (48 scenarios against the live service) | Done, results below |
+| Preference memory: Genie knows the user's recurring orders ("my usual", "same as last time"); the tools still enforce the current diet, allergens and budget | Done; the Genie chat only, not the MCP tools |
 | Order status simulator (placed, preparing, out for delivery, delivered) | Done; derived from the clock, no worker |
 | Not done | Voice or Hinglish input, restaurant reviews, payments (orders are simulated) |
 

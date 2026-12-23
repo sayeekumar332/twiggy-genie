@@ -141,7 +141,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
         yield from _quick_confirmation(session, user, chat, messages, gate, decision, mcp_tools)
         return
     api_tools = tools.anthropic_tools(mcp_tools)
-    system = build_system_prompt(user, gate, _cart(session, user))
+    system = build_system_prompt(user, gate, _cart(session, user), services.past_orders(session, user))
     usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0}
     acted = False
 
