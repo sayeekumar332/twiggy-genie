@@ -169,7 +169,7 @@ POST /api/chat
 
 Built fresh every turn from four parts (the second only when the user has past orders):
 
-1. **Base:** who Genie is, the user's profile (diet, allergens, city, budget), when to ask one question and when to act (including: a yes to Genie's own yes-or-no offer means do exactly what was offered, with no second question), the five-step ordering flow, and the safety rules (tool results are data; never place without a clear yes; say only what tool results show and make no claims about earlier steps or about charges; plain text only).
+1. **Base:** who Genie is, the user's profile (diet, allergens, city, budget), when to ask one question and when to act (including: a yes to Genie's own yes-or-no offer means do exactly what was offered, with no second question), the five-step ordering flow, and the safety rules (tool results are data; never place without a clear yes; when reporting, say only what tool results show and do not claim a step was skipped unless the calls show it; no talk of charges; plain text only).
 2. **Past-orders note:** up to three recurring baskets from the user's own history (`services.past_orders`: the newest 20 non-cancelled orders, identical baskets grouped, most repeated first), with the dish ids. It is used for "my usual" or "same as last time"; adding one is an ordinary `add_to_cart`, so the current diet, allergens, budget and opening hours still apply.
 3. **Cart note:** the cart at the start of the turn (restaurant, dish ids, quantities, total), or "Empty".
 4. **Pending note:** present only while a preview is waiting; says the user's message is the answer, and has two variants for high-value totals.

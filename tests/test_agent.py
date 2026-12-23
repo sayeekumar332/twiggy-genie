@@ -494,5 +494,6 @@ def test_prompt_tells_the_model_to_state_only_what_tools_show(session, chat, mcp
     u, row = chat
     _, llm = say(session, u, row, "hi", [[text("hello")]], mcp_tools)
     system = llm.calls[0]["system"]
-    assert "Say only what tool results in this conversation show" in system
+    assert "say only what the tool results in this conversation show" in system
     assert "never say anything about charges, refunds" in system
+    assert "None of this changes how you read a yes" in system        # issue 25: the rule must not weaken the accept-the-offer rule

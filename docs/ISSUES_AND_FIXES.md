@@ -28,6 +28,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
 | 23 | 23 Dec | Agent | A bare "yes" after an unrelated question is read as agreement to an older waiting preview | Known limit, documented; cannot place anything the preview did not show |
 | 24 | 23 Dec | Operations | Full eval (run-10): 22 of 49 intents failed in under a second because the Anthropic credit ran out | Fixed: credit added; eval stops on repeated provider refusals; users never see provider text |
+| 25 | 24 Dec | Agent | The new wording rule (issue 12) made Genie ask again after a yes to its own offer: intent 109 failed 4 of 6 runs | Fixed by narrowing the rule; see the entry for the re-run result |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -120,7 +121,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 **Status:** the full trace for that turn is still to be checked. Planned prompt change: state only what tool results show, make no claims about payments or charges, and do not judge earlier steps beyond what the trace contains.
 **Second example (23 Dec, hand test):** after the user declined a preview, Genie said "my last check also showed your cart as empty". The Your Cart panel still held the biryani; the server data was right and only the sentence was wrong. Two chat turns later Genie corrected itself without being asked.
 **Third example (23 Dec, live test of G3):** after `cancel_order` on an order that had a real preview and a plain yes, Genie said it "placed that order after your yes without first showing you an order preview" and that the money "shouldn't be charged". The screenshot shows `preview_order`, the preview with its total, and only then the yes. Again only the sentence was wrong; the green status line from the new live tracking was right.
-**Change (24 Dec):** one rule added to the SAFETY part of the prompt: say only what tool results in this conversation show, do not describe or judge earlier steps unless asked, and say nothing about charges or refunds because the app has no payments. A test checks the rule is in the prompt.
+**Change (24 Dec):** one rule added to the SAFETY part of the prompt, first worded broadly (do not describe or judge earlier steps), then narrowed after it caused issue 25: when reporting, say only what tool results show, do not claim a step was skipped unless the calls show it, and say nothing about charges or refunds because the app has no payments. A test checks the rule is in the prompt.
 **Limit, stated honestly:** a prompt rule makes this rarer, not impossible. It was not measured with a new full eval before the merge; the full eval is run after the merge to check nothing else moved. What the code guarantees is unchanged.
 **Why it matters for evals:** evals judge the actions taken (tool calls, final cart, orders), not only what the model says about them.
 
@@ -230,8 +231,18 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 **Why it matters for the project:** the hidden tests run on the live link, and the chat stops working when the balance is empty. The balance must stay positive until the end of the evaluation period (31 Jan). It is on the final checklist.
 **Limit:** a refused request still fails the turn; there is no fallback model or retry on billing errors, because a retry cannot fix an empty balance.
 
+## 25. The wording rule for issue 12 broke the "yes to Genie's own offer" fix (issue 21)
+
+**Seen (23 Dec, run-10 and re-runs, after the wording rule merged):** scenario 109 ("veg dosa under 200"; the cheapest veg dosa in Bengaluru is ₹272) failed in run-10b and in 3 of 5 re-runs (4 of 6 in all). It had passed in run-9. The two passing re-runs needed 13 and 15 tool calls, far more than usual.
+**Trace of a failing run:** Genie offered "Should I raise the limit to ₹272 and add the Masala Dosa (Large) from Sweet Corner 85?". The user said yes. Genie searched and read menus again, and asked the same question again. The user said yes a second time, Genie read menus again and asked a third time. Nothing was added or previewed, which is the exact failure issue 21 fixed.
+**Cause (reasoned from the trace and the prompt, not proven):** the rule added for issue 12 first told the model not to describe or judge earlier steps, "what was agreed" among them. A yes to its own offer depends on exactly that, what was offered and agreed one turn earlier, and the model stopped trusting it.
+**Fix:** the rule was narrowed to reporting only: say only what tool results show, do not claim a step was skipped unless the calls show it, no talk of charges. A sentence was added: none of this changes how a yes is read. The test now checks for that sentence.
+**Why it was caught:** the full eval after the merge. The unit tests could not see it, because they only check that text is in the prompt, not how the model behaves. The rule had gone live before the eval ran; a prompt change should be evaluated before merge when the eval can run against a preview deploy, which this project does not have.
+**Result after the fix:** see the run-10d re-run of scenario 109 in the README or below (to be filled in after the re-run).
+
 ## Working practices that came out of this
 
+- A prompt rule can undo an earlier fix: a change to the prompt is not done until the full eval has run (items 21 and 25).
 - A run that fails fast and all at once is usually the environment, not the code: check billing, keys and logs before changing the prompt (item 24).
 - Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 17, 18 and 21 were all found by running against the deployed service.
 - The model's words are not evidence. We check the tool trace and the data, and keep the safety rules in code.
