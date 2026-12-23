@@ -262,3 +262,34 @@ def test_report_includes_cost_at_the_default_prices():
            "tool_calls": 1, "early_place_attempts": 0, "nudged": 0, "checks": {}, "text": "x"}
     text = ev.report([rec], ev.PRICE_IN_USD_PER_M, ev.PRICE_OUT_USD_PER_M, "http://x")
     assert "**Cost:** $3.000 total" in text
+
+
+def run_extra(i, replies):
+    it = next(x for x in ev.EXTRA_INTENTS if x["id"] == i)
+    send, sent = scripted(replies)
+    turns, flags = ev.play(it, send)
+    return ev.judge(it, turns, flags), sent
+
+
+# --- accepting the agent's own offer (scenario 109) ---------------------------------------
+
+def _dosa():
+    return dish_for({"diet": "veg", "allergens": [], "city": "Bengaluru"})
+
+
+def test_accepting_an_offer_must_lead_to_a_cart_and_a_preview():
+    d = _dosa()
+    replies = [turn("Nothing under 200. The cheapest is 272. Raise the limit?"),
+               turn("Added. Total 272. Should I place it?", [call("add_to_cart", {"items": [item(d)]}), preview(d, 272)]),
+               turn("Placed.", [placed(d, 272)])]
+    verdict, sent = run_extra(109, replies)
+    assert sent == ["veg dosa under 200", "yes, go with the cheapest one", "yes"]
+    assert verdict["checks"]["acted_on_the_yes"] and verdict["checks"]["order_placed_after_yes"]
+    assert verdict["passed"], verdict
+
+
+def test_asking_again_after_the_user_said_yes_fails_the_scenario():
+    replies = [turn("Nothing under 200. The cheapest is 272. Raise the limit?"),
+               turn("Should I go over your 200 limit and add it to the cart?")]
+    verdict, _ = run_extra(109, replies + [turn("Should I go over your limit?")] * 2)
+    assert verdict["checks"]["acted_on_the_yes"] is False and not verdict["passed"]
