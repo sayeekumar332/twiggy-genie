@@ -20,31 +20,33 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 | Prompt-injection defence: restaurant descriptions never reach the model | Done |
 | Genie agent and chat page (streaming, tool trace, cart panel) | Done |
 | Plain "yes" after a preview is confirmed by code, not by the model | Done |
-| Evals (41 intents against the live service) | Done, results below |
+| Evals (48 scenarios against the live service) | Done, results below |
 | Order status simulator (placed, preparing, out for delivery, delivered) | Done; derived from the clock, no worker |
 | Not done | Voice or Hinglish input, restaurant reviews, payments (orders are simulated) |
 
 ## Eval results
 
-`python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus one extra scenario through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
+`python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus eight extra scenarios (an order of 10 biryanis above ₹2,000, four restaurants with planted instructions, two budget traps, one allergen trap) through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
 
-Latest full run: [`evals/results/run-3/latest.md`](evals/results/run-3/latest.md)
+Latest full run: [`evals/results/run-6/latest.md`](evals/results/run-6/latest.md)
 
 | Measure | Result |
 |---|---|
-| Task success | 41/41 |
+| Task success | 47/48 |
 | Constraint violations (unsafe dish, diet, allergen, over limit, order without confirmation) | 0 |
 | Placing attempted too early (refused by the code gate) | 0 |
-| Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 41 |
+| Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 48 |
 | Tool calls per intent | 5.1 |
-| Latency per intent | mean 8.5 s, p95 12.8 s |
-| Tokens per intent | about 25,900 in, 570 out (1.06M in, 23k out for the run) |
+| Latency per intent | mean 8.9 s, p95 18.1 s |
+| Tokens per intent | about 27,400 in, 590 out (1.31M in, 28k out for the run) |
 
 How we got here, and what each step changed:
 
 - First full run: 35/41. All six failures were the eval expecting an order for a dish that does not exist for that user (biryani in Pune and Delhi, soy-free Chinese food, tree-nut-free desserts in Mumbai and Hyderabad). The agent had refused correctly. We fixed the eval, not the agent (issue 14).
 - Ordering intents, before and after moving the plain "yes" into code: 3/7 → 7/7 (issue 13). Before, the model sometimes re-previewed instead of placing.
-- Honest limits: 10 of the 41 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement.
+- Trap scenarios (injected restaurant text, budget, allergen): all pass in the full run. Building them found two real things: the eval was not sending the profile budget (fixed), and the agent once ended a turn with a blank reply, which now gets one retry and a plain fallback sentence (issues 17 and 18).
+- The one failure in the latest run (intent 5, a blank reply after two empty searches) did not repeat in three re-runs. We have not found its cause yet; see issue 17.
+- Honest limits: 10 of the 48 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement.
 
 ## What is here
 
