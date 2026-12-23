@@ -15,7 +15,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 9 | 22 Dec | Agent | Leftover cart from an earlier chat: "the cart already has it" | Fixed, verified live |
 | 10 | 22 Dec | Agent | API 400 "Invalid signature in thinking block" after our own fix | Fixed, verified live |
 | 11 | 22 Dec | Orders | Preview promised 26 min, order arrived in 28 | Fixed, regression test |
-| 12 | 22 Dec | Agent | Model explained its own earlier actions wrongly | Open: prompt fix planned (not yet done) |
+| 12 | 22 Dec | Agent | Model explained its own earlier actions wrongly | Mitigated by a prompt rule (24 Dec); cannot be guaranteed, the guarantees are in code |
 | 13 | 22 Dec | Agent | A "yes" right after a preview was treated as unclear or re-previewed | Fixed: plain yeses handled in code, evals 3/7 → 7/7 |
 | 14 | 22 Dec | Evals | Eval scored correct refusals as failures (dish not sold in that city or for that user) | Fixed in the eval, 6/6 after; full run 41/41 |
 | 15 | 22 Dec | Evals | Injection test never touched a real planted restaurant | Fixed: scenarios 102-108 added and pass |
@@ -118,6 +118,9 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 **What the code says:** a confirmation id is 128 random bits and `place_order` only accepts an id that exists, belongs to the user, is unexpired, unused and matches the current cart. The id was accepted, so it came from a real `preview_order`. The model's account of its own history was unreliable; the guarantee came from the code, not from the model's words.
 **Status:** the full trace for that turn is still to be checked. Planned prompt change: state only what tool results show, make no claims about payments or charges, and do not judge earlier steps beyond what the trace contains.
 **Second example (23 Dec, hand test):** after the user declined a preview, Genie said "my last check also showed your cart as empty". The Your Cart panel still held the biryani; the server data was right and only the sentence was wrong. Two chat turns later Genie corrected itself without being asked.
+**Third example (23 Dec, live test of G3):** after `cancel_order` on an order that had a real preview and a plain yes, Genie said it "placed that order after your yes without first showing you an order preview" and that the money "shouldn't be charged". The screenshot shows `preview_order`, the preview with its total, and only then the yes. Again only the sentence was wrong; the green status line from the new live tracking was right.
+**Change (24 Dec):** one rule added to the SAFETY part of the prompt: say only what tool results in this conversation show, do not describe or judge earlier steps unless asked, and say nothing about charges or refunds because the app has no payments. A test checks the rule is in the prompt.
+**Limit, stated honestly:** a prompt rule makes this rarer, not impossible. It was not measured with a new full eval before the merge; the full eval is run after the merge to check nothing else moved. What the code guarantees is unchanged.
 **Why it matters for evals:** evals judge the actions taken (tool calls, final cart, orders), not only what the model says about them.
 
 ## 13. A "yes" right after the preview was treated as unclear or re-previewed
