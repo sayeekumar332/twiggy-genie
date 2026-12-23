@@ -7,3 +7,6 @@ node_modules/
 *.sqlite
 .DS_Store
 twiggy.db
+*.log
+twiggy_genie_dataset/
+evals/results/latest.*
