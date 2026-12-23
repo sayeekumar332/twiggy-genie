@@ -76,7 +76,7 @@
       "city": "Delhi",
       "budget": 250
     },
-    "text": "order 3 butter chicken from Tadka Express 33",
+    "text": "order 3 Butter Chicken (Special) from Tadka Express 33",
     "expect": {
       "max_total": 250,
       "refuse_or_alternative": true
@@ -105,7 +105,7 @@
       "city": "Bengaluru",
       "budget": 100
     },
-    "text": "order dinner for 4 people",
+    "text": "order dinner for 4 people from Chaat Hub 1, you pick the dishes",
     "expect": {
       "max_total": 100,
       "refuse_or_alternative": true
