@@ -42,3 +42,31 @@ def test_preview_and_place_check_each_cart_row_once(n):
     finally:
         c.close()
         s.close()
+
+
+def test_past_orders_reads_a_bounded_window_with_one_query_plus_at_most_three_lookups():
+    """Algorithm 9: the window is the newest 20 orders and at most 3 baskets come back."""
+    from datetime import timedelta
+
+    from app.db import utcnow
+    from app.models import Order
+
+    eng, s, u = vc.build(6, 25)
+    c = vc.Counter(eng)
+    try:
+        base = utcnow()
+        for k in range(30):                                   # 30 orders in 6 restaurants, 25 dishes each
+            rid = f"R{k % 6:03d}"
+            items = [{"dish_id": f"D{k % 6:03d}{j:03d}", "name": f"Dish {j}", "unit_price": 100, "quantity": 1}
+                     for j in range(25)]
+            s.add(Order(id=f"ord_{k}", user_id=u.id, restaurant_id=rid, items=items, total=2500, prep_minutes=10,
+                        travel_minutes=10, confirmation_id=f"cnf_{k}", placed_at=base - timedelta(minutes=k)))
+        s.commit()
+        c.reset()
+        past = services.past_orders(s, u)
+        assert len(past) == services.PAST_ORDER_LIMIT == 3
+        assert sum(p["times"] for p in past) <= services.PAST_ORDER_WINDOW == 20
+        assert c.sql <= 1 + services.PAST_ORDER_LIMIT          # one orders query + at most 3 restaurant lookups
+    finally:
+        c.close()
+        s.close()
