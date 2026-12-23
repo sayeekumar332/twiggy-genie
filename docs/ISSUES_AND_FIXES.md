@@ -22,6 +22,8 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 16 | 22 Dec | Tooling | Local Python 3.12 vs pinned 3.13.5 | Workaround, no code change |
 | 17 | 23 Dec | Agent | A turn ended with a blank reply | Guarded: retry, fallback, and a final check; cause not proven |
 | 18 | 23 Dec | Evals | The eval never sent the profile budget; ambiguous traps; narrow "explains" check | Fixed |
+| 19 | 23 Dec | Performance | Search is quadratic in restaurants per city (one location query per restaurant) | Documented and measured; code left unchanged |
+| 20 | 22-23 Dec | Workflow | Patch and push problems when applying changes (missing patch, already-merged patch, rejected push) | Fixed by process, no code change |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -165,6 +167,23 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 3. **Narrow check.** The "explains the refusal" check did not know budget words, so a correct "that is over your ₹250 budget, shall I raise it?" counted as a failure. The word list now covers them.
 **Guard:** tests for each of the three.
 **Lesson:** when a new scenario fails, check the scenario and the harness before the agent, but also check what the failure shows about the app. Here one of the failures (item 17) was real.
+
+## 19. Search cost is quadratic in restaurants per city
+
+**Seen:** while writing the complexity proofs (23 Dec). For a user without saved coordinates, `search_restaurants` calls `user_location`, which runs one `AVG` query per restaurant. `scripts/verify_complexity.py` counts SQL statements: r + 2 for r restaurants. With the per-restaurant work inside, search is O(D*l + sum(m_i log m_i) + r^2).
+**Why it is acceptable now:** the quadratic term only exceeds the linear one above about 116 restaurants per city. We have 20 (a city holds 500 dishes), so the real cost is dominated by the dish checks.
+**Decision:** no code change this close to the deadline. Hoisting the location lookup out of the loop (compute it once per search) would make it linear and is the first thing to do if a city grew.
+**Guard:** `tests/test_complexity_claims.py` fails if the statement count or the number of dish checks changes, so the written claims cannot drift from the code.
+**Why we record this:** it is a limit we found by measuring, not by guessing, and we chose to document it rather than hide it.
+
+## 20. Patch and push problems in the pull-request workflow
+
+**Seen (22-23 Dec):**
+1. `git am` could not find the patch file: it had been written to a different folder.
+2. `git am` stopped with "ARCHITECTURE.md already exists in index": that patch had already been merged, so only the later patch was needed.
+3. `git push` was rejected (non-fast-forward) for a branch whose older version had already been pushed.
+**Fix:** patches are written into the repository folder; before applying one, check `git log` to see whether it is already merged; for a rebuilt branch, `git push --force-with-lease` (never plain `--force`), and only on our own feature branch, never on `main`. Applied patches are moved to `patches-done`.
+**Lesson:** `main` stayed protected throughout, so none of this could reach it; the protection did its job.
 
 ## Working practices that came out of this
 
