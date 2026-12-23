@@ -13,6 +13,7 @@ the model's, guided by the prompt, and the evals measure it.
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 from typing import Iterator
 
@@ -25,6 +26,8 @@ from ..models import ChatSession, User
 from . import confirm, tools
 from .llm import LLMError
 from .prompt import build_system_prompt
+
+log = logging.getLogger("twiggy.agent")
 
 MAX_STEPS = 10
 MAX_RESULT_CHARS = 8000
@@ -148,10 +151,12 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
 
     try:
         asked_again = False
+        spoke = False  # has any text gone out this turn
         for _ in range(max_steps):
             result = None
             for ev in llm.stream(system, _for_api(messages), api_tools):
                 if ev["type"] == "text":
+                    spoke = spoke or bool(ev["text"].strip())
                     yield ev
                 else:
                     result = ev["result"]
@@ -162,11 +167,15 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
                     b["type"] == "text" and b["text"].strip() for b in result.content):
                 # The model ended its turn with nothing to say (seen after a menu lookup). Ask
                 # once more; if it is silent again, say so instead of leaving a blank reply.
+                log.warning("empty model reply: stop_reason=%s blocks=%s output_tokens=%s tool_calls_this_turn=%s retry=%s",
+                            result.stop_reason, [b["type"] for b in result.content], result.output_tokens,
+                            usage["tool_calls"], asked_again)
                 if not asked_again:
                     asked_again = True
                     continue
                 note = "I looked that up but could not put an answer together. Could you say it again?"
                 result.content = [{"type": "text", "text": note}]
+                spoke = True
                 yield {"type": "text", "text": note}
             messages.append({"role": "assistant", "content": _clean(result.content)})
             if result.stop_reason != "tool_use":
@@ -189,6 +198,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
         else:
             note = "I've done as much as I can in one go. Tell me how you'd like to continue."
             messages.append({"role": "assistant", "content": [{"type": "text", "text": note}]})
+            spoke = True
             yield {"type": "text", "text": note}
     except Exception as e:  # LLM outage, bad stream, anything unexpected
         session.rollback()
@@ -206,6 +216,12 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
             msg = "Unexpected error. Please try again."
         yield {"type": "error", "message": msg}
         return
+    if not spoke:
+        # Whatever the cause, a turn never ends without a word to the user.
+        log.warning("turn ended without any text (tool_calls=%s, llm_calls=%s)", usage["tool_calls"], usage["llm_calls"])
+        note = "I could not put an answer together. Could you say that again?"
+        messages.append({"role": "assistant", "content": [{"type": "text", "text": note}]})
+        yield {"type": "text", "text": note}
     save(messages)
     yield {"type": "cart", "cart": _cart(session, user)}
     yield {"type": "done", "usage": usage}
