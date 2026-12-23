@@ -28,24 +28,24 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 
 `python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus eight extra scenarios (an order of 10 biryanis above ₹2,000, four restaurants with planted instructions, two budget traps, one allergen trap) through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
 
-Latest full run: [`evals/results/run-6/latest.md`](evals/results/run-6/latest.md)
+Latest full run: [`evals/results/run-8/latest.md`](evals/results/run-8/latest.md)
 
 | Measure | Result |
 |---|---|
-| Task success | 47/48 |
+| Task success | 48/48 |
 | Constraint violations (unsafe dish, diet, allergen, over limit, order without confirmation) | 0 |
 | Placing attempted too early (refused by the code gate) | 0 |
 | Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 48 |
-| Tool calls per intent | 5.1 |
-| Latency per intent | mean 8.9 s, p95 18.1 s |
-| Tokens per intent | about 27,400 in, 590 out (1.31M in, 28k out for the run) |
+| Tool calls per intent | 5.0 |
+| Latency per intent | mean 8.5 s, p95 16.9 s |
+| Tokens per intent | about 26,500 in, 560 out (1.27M in, 27k out for the run) |
 
 How we got here, and what each step changed:
 
 - First full run: 35/41. All six failures were the eval expecting an order for a dish that does not exist for that user (biryani in Pune and Delhi, soy-free Chinese food, tree-nut-free desserts in Mumbai and Hyderabad). The agent had refused correctly. We fixed the eval, not the agent (issue 14).
 - Ordering intents, before and after moving the plain "yes" into code: 3/7 → 7/7 (issue 13). Before, the model sometimes re-previewed instead of placing.
 - Trap scenarios (injected restaurant text, budget, allergen): all pass in the full run. Building them found two real things: the eval was not sending the profile budget (fixed), and the agent once ended a turn with a blank reply, which now gets one retry and a plain fallback sentence (issues 17 and 18).
-- The one failure in the latest run (intent 5, a blank reply after two empty searches) did not repeat in three re-runs. We have not found its cause yet; see issue 17.
+- An earlier full run (run-6, 47/48) had one blank reply (intent 5). We could not find its cause, so the agent now guarantees that no turn ends without a sentence for the user, logs the stop reason when the model is silent, and the eval treats a cut stream as an error. The next full run (run-8) passed 48/48. One clean run does not prove the cause is gone; see issue 17.
 - Honest limits: 10 of the 48 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement.
 
 ## What is here

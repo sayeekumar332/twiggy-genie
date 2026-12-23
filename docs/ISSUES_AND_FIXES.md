@@ -20,7 +20,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 14 | 22 Dec | Evals | Eval scored correct refusals as failures (dish not sold in that city or for that user) | Fixed in the eval, 6/6 after; full run 41/41 |
 | 15 | 22 Dec | Evals | Injection test never touched a real planted restaurant | Fixed: scenarios 102-108 added and pass |
 | 16 | 22 Dec | Tooling | Local Python 3.12 vs pinned 3.13.5 | Workaround, no code change |
-| 17 | 23 Dec | Agent | A turn ended with a blank reply | Retry and fallback added; one blank reply seen afterwards, cause unknown |
+| 17 | 23 Dec | Agent | A turn ended with a blank reply | Guarded: retry, fallback, and a final check; cause not proven |
 | 18 | 23 Dec | Evals | The eval never sent the profile budget; ambiguous traps; narrow "explains" check | Fixed |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
@@ -150,7 +150,11 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 **Seen:** eval scenario 108 (23 Dec): after `get_menu` the model ended its turn with no text, so the user saw an empty message.
 **Cause:** not established. The model returned no text block and did not ask for another tool.
 **Fix:** `loop.py` asks the model once more when a turn ends without text; if it is silent again the user gets a plain sentence asking to repeat. Two tests that fail without the change.
-**Status:** after the fix reached the live service, the full run (run-6) showed one more blank reply (intent 5, after two searches that found nothing). In three re-runs of that intent it did not repeat. So the fix handles at least the case it was written for, but a blank can still get through some path we have not identified. If it recurs we add logging of the model's stop reason on empty turns.
+**Status:** after the retry reached the live service, the full run (run-6) showed one more blank reply (intent 5, after two searches that found nothing). It did not repeat in three re-runs, and we could not tell from the saved results whether the cause was the server or a cut connection (the eval could not tell a cut stream from an empty answer). So we closed the gap from both ends without claiming a proven cause:
+- the agent now checks at the end of every turn that some text went to the user, and if not, sends one plain sentence (so a blank turn cannot come from the server, whatever the model does);
+- it logs one line with the stop reason when the model ends a turn without text, so a recurrence can be diagnosed from Render's logs;
+- the eval reports a stream that ends without a `done` event as an error instead of a blank answer.
+The next full run (run-8) passed 48/48. One clean run is encouraging, not proof; the guard is what we rely on.
 **Why we record this:** the walkthrough asks about a failure and what changed; this one is an honest "fixed what we could see, still watching".
 
 ## 18. The trap scenarios found three eval problems
