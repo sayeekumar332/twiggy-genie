@@ -285,3 +285,30 @@ def test_placed_order_is_delivered_at_the_eta_that_was_promised(session, make_us
     promised = svc.preview_order(session, u)
     placed = svc.place_order(session, u, promised["confirmation_id"])
     assert placed["eta_minutes_remaining"] == promised["eta_minutes"]
+
+
+# --- past orders (the user's usuals) ---------------------------------------------------------
+
+def test_past_orders_groups_repeats_and_ignores_cancelled_and_other_users(session, make_user):
+    u, other = make_user(), make_user()
+    first = place(session, u)               # basket A, once
+    for _ in range(2):                      # basket B twice: it must rank first
+        r = open_restaurant(session)
+        d = [x for x in dishes_of(session, r.id) if svc.g.check_dish(u.allergen_mask, u.diet, x) is None][-1]
+        svc.add_to_cart(session, u, d.id, 2)
+        session.commit()
+        pv = svc.preview_order(session, u)
+        session.commit()
+        svc.place_order(session, u, pv["confirmation_id"])
+        session.commit()
+    cancelled = place(session, u)
+    svc.cancel_order(session, u, cancelled)
+    place(session, other)
+    session.commit()
+    past = svc.past_orders(session, u)
+    assert past[0]["times"] == 2 and past[0]["items"][0]["quantity"] == 2
+    assert sum(p["times"] for p in past) == 3          # A once + B twice; the cancelled order is not counted
+    assert all("restaurant" in p and p["items"] for p in past)
+    assert len(svc.past_orders(session, other)) == 1   # only their own order
+    assert svc.past_orders(session, make_user()) == []
+    assert session.get(Order, first) is not None

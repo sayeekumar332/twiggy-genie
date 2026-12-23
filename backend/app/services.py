@@ -380,6 +380,41 @@ def place_order(
     return _order_view(order, restaurant)
 
 
+# --- the user's usual orders ------------------------------------------------------------
+
+PAST_ORDER_WINDOW = 20   # newest non-cancelled orders looked at
+PAST_ORDER_LIMIT = 3     # usuals returned
+
+
+def past_orders(session: Session, user: User) -> list[dict]:
+    """The user's recurring baskets, for the Genie prompt ("your usual from ...?").
+
+    Looks at the newest PAST_ORDER_WINDOW orders that were not cancelled and groups identical
+    baskets (same restaurant, same dishes and quantities). Returns at most PAST_ORDER_LIMIT,
+    most repeated first, ties broken by most recent. Only this user's own orders are read."""
+    orders = session.scalars(
+        select(Order).where(Order.user_id == user.id, Order.cancelled_at.is_(None))
+        .order_by(Order.placed_at.desc()).limit(PAST_ORDER_WINDOW)
+    ).all()
+    groups: dict[tuple, dict] = {}
+    for o in orders:  # newest first, so the first order seen for a basket is its latest
+        key = (o.restaurant_id, tuple(sorted((i["dish_id"], i["quantity"]) for i in o.items)))
+        if key in groups:
+            groups[key]["times"] += 1
+        else:
+            groups[key] = {"restaurant_id": o.restaurant_id, "items": o.items, "times": 1, "rank": len(groups)}
+    best = sorted(groups.values(), key=lambda x: (-x["times"], x["rank"]))[:PAST_ORDER_LIMIT]
+    out = []
+    for grp in best:
+        restaurant = session.get(Restaurant, grp["restaurant_id"])
+        out.append({
+            "times": grp["times"],
+            "restaurant": {"id": restaurant.id, "name": restaurant.name},
+            "items": [{"dish_id": i["dish_id"], "name": i["name"], "quantity": i["quantity"]} for i in grp["items"]],
+        })
+    return out
+
+
 # --- tracking and cancelling ---------------------------------------------------------
 
 def _get_order(session: Session, user: User, order_id: str) -> Order:
