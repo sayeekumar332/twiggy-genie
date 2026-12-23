@@ -487,3 +487,11 @@ def test_prompt_tells_the_model_to_act_on_a_yes_to_its_own_offer(session, chat, 
     u, row = chat
     _, llm = say(session, u, row, "hi", [[text("hello")]], mcp_tools)
     assert "do exactly what you offered in this turn" in llm.calls[0]["system"]
+
+
+def test_prompt_tells_the_model_to_state_only_what_tools_show(session, chat, mcp_tools):
+    u, row = chat
+    _, llm = say(session, u, row, "hi", [[text("hello")]], mcp_tools)
+    system = llm.calls[0]["system"]
+    assert "Say only what tool results in this conversation show" in system
+    assert "never say anything about charges, refunds" in system
