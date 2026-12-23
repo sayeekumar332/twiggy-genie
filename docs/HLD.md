@@ -16,7 +16,7 @@ What Twiggy Genie is made of, how a request travels through it, where it runs, a
 |---|---|
 | A model must not be able to cause harm | Every rule is checked in code at the service layer, below every front end |
 | One set of rules for every client | MCP, REST and the chat agent call the same service functions |
-| Stays up on a free host | Stateless MCP, no background worker, order status computed from the clock |
+| Stays up on a free host | Stateless MCP, no background worker, order status computed from the clock; live tracking is a per-order stream that sleeps until the next change |
 | Easy to check | An independent eval judge, and tests that count operations |
 
 ## 2. Context
@@ -56,6 +56,7 @@ External parties: an MCP client or the chat page (users), Neon (database), Anthr
 | Guardrails | Allergen, diet, jain, open, budget, same-restaurant, high-value checks | `guardrails.py` |
 | Confirmations | Single-use ids that tie a preview to a placement | `confirmations.py` |
 | Order simulator | Status derived from the clock | `orders.py` |
+| Live tracking | `GET /api/orders/{id}/stream` pushes each status change as a server-sent event; the chat page shows it as a line in the conversation | `tracking.py`, `web/index.html` |
 | Store | Tables and a seeder that loads the dataset on first start | `models.py`, `seed.py` |
 
 One deployable process serves all of it. There is no queue, cache or separate worker.
@@ -97,6 +98,16 @@ The service, not the client, decides whether `place_order` is allowed. A client 
 
 `track_order` reads the order row and computes the status from the time since placement. Nothing advances in the background.
 
+### 4.4 Live order tracking (pushed into the chat)
+
+1. When a `place_order` or `track_order` result shows an order, the chat page opens `GET /api/orders/{id}/stream` with the user's bearer token.
+2. The server checks the order belongs to the user (another user's order reads as NOT_FOUND) and that fewer than 50 streams are open.
+3. The stream looks at the order, sends a `status` event if the status differs from the last one, then sleeps until the next scheduled change, but never more than 5 seconds, so a cancel shows up quickly. Each look uses a short database session; nothing is held while sleeping.
+4. At DELIVERED or CANCELLED it sends `done` and closes. A stream also ends after 90 minutes.
+5. The page adds one line per `status` event to the chat ("Out for delivery · about 8 min left").
+
+Status is still computed, not stored: a stream is a loop that asks the same function (Algorithm 8) at the right moments. The agent, the guardrails and the MCP tools are not involved.
+
 ## 5. Deployment
 
 | Piece | Service | Notes |
@@ -129,6 +140,7 @@ The open `/api/eval/token` endpoint creates throwaway users on demand, as the co
 |---|---|---|
 | Requests | MCP is stateless, so more instances can serve it; no sticky sessions | Add instances behind a load balancer |
 | Order status | Computed on read | Nothing to scale |
+| Live tracking | One open request per tracked order, at most 50 per process, each ends at delivery or after 90 minutes; about 2 SQL statements every 5 seconds per stream | A queue or pub/sub and one shared ticker instead of a loop per stream |
 | Search cost | About 3,300 steps for a city; one location query per restaurant makes it quadratic in restaurants per city | Compute the location once; negligible below about 116 restaurants per city (see complexity-proofs.md) |
 | Chat history | Re-sent in full on each model call, capped at 30 messages per chat | Summarise old tool results |
 | Confirmations | One row per preview, never deleted | Periodic cleanup of expired rows |
@@ -144,6 +156,8 @@ The open `/api/eval/token` endpoint creates throwaway users on demand, as the co
 | A rule fails in `place_order` after the confirmation was consumed (for example the restaurant just closed) | The transaction is rolled back, so the confirmation is usable again, and the user is told why | One transaction |
 | Two identical `place_order` calls at once | One order, one `CONFIRMATION_USED` | Atomic update plus a unique constraint |
 | Instance asleep | First request is slow (30 to 50 seconds), then normal | Keep-alive pings |
+| Live stream dropped (network, deploy, sleep) | The chat stops adding status lines; asking Genie "where is my order" or reloading shows the current status, because it is computed from the clock | Status is not stored per event, so nothing is lost |
+| More than 50 streams open | The page gets TOO_MANY_STREAMS and shows no live lines; tracking by asking still works | The cap |
 | Cart changed after the preview | CART_CHANGED; a new preview is needed | The id is bound to a hash of the cart |
 | Confirmation expired (300 s) | CONFIRMATION_EXPIRED | Expiry in the same atomic update |
 

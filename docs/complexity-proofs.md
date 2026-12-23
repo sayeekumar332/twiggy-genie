@@ -252,6 +252,29 @@ The 20 orders and their keys: **O(W · n)**, about 500 pairs.
 
 ---
 
+## Algorithm 10: WatchOrder
+
+### Worst-case input
+An order that is never cancelled and has a long schedule (late PREPARING to OUT_FOR_DELIVERY gap), so that between schedule entries the loop wakes only because of the 5-second poll cap, and the stream lives until the 90-minute limit.
+
+### Cost
+- Each pass (lines 5 to 12) does one order read and one restaurant read (2 SQL statements), Algorithm 8 (O(1)), `next` over 5 schedule entries (O(1)) and a sleep: **O(1)** work.
+- The number of passes is bounded by the stream limit: waited grows by at least 0.05 s and by POLL = 5 s except just before a schedule entry, so passes ≤ MAX / POLL + (number of schedule entries) = 1,080 + 5.
+- Events: the status moves PLACED, ACCEPTED, PREPARING, OUT_FOR_DELIVERY, DELIVERED in order (CANCELLED ends it), so at most 5 `status` events and 1 `done`. Passes without a change send only a keep-alive comment.
+- Space: O(1) per stream (last status, waited). Over the process, at most CAP = 50 streams.
+
+### Worked example
+Order with prep = 10 and travel = 18 (the schedule of Algorithm 8: 0, 1, 2, 10, 28 minutes), SIMULATOR_SPEED = 1:
+- Pass 1 at minute 0: status PLACED, event sent; `next` = 60 s, so the step is min(60, 5) = 5 s.
+- Passes at 5, 10, … 55 s: the status is still PLACED, so only keep-alives are sent (11 passes).
+- At about minute 1: ACCEPTED event. Then PREPARING at minute 2, OUT_FOR_DELIVERY at minute 10, DELIVERED at minute 28.
+- Passes in the whole order: 28 min × 60 s ÷ 5 s ≈ 336 passes, about 672 SQL statements over 28 minutes, 5 `status` events, then `done`.
+- A cancel at minute 1.5 is seen on the next pass, at most 5 s later; the stream sends CANCELLED and `done` and closes.
+
+The tests drive the loop with a fake clock and sleep: the five statuses come once each in order, no sleep is longer than 5 s, a cancel during a sleep ends the stream, and a frozen clock ends it at the time limit (`tests/test_tracking.py`).
+
+---
+
 ## Storage that grows without a bound
 
 These are not about one call, but a reviewer may ask:
@@ -274,3 +297,4 @@ A cleanup job for expired confirmations would be the first thing to add in produ
 | 7 AgentTurn | O(S·(M + t·T_tool)) server; O(S·g·T²) tokens over a chat | O(T·g) | model calls, not our code |
 | 8 OrderStatus | O(1) | O(1) | 5 table entries |
 | 9 PastOrders | O(N log W + W·n log n) | O(W·n) | at most 4 SQL statements |
+| 10 WatchOrder | O(MAX/POLL) passes, each O(1) | O(1) per stream | about 336 passes for a 28-minute order |

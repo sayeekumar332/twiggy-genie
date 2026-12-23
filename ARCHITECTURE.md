@@ -45,6 +45,8 @@ REST (`/api/...`) is a third door onto the same `services.py`. Nothing in the th
 
 Order status is not stored. It is derived from `placed_at`, the prep and travel minutes and the clock, so there is no background worker to keep alive on a free instance.
 
+Live tracking (G3) keeps that rule. `GET /api/orders/{id}/stream` is a loop per tracked order: it asks the same status function, sends an event only when the status changed, then sleeps until the next scheduled change (at most 5 seconds). The chat page opens it after `place_order` and shows each change as a line in the conversation. If the stream drops, nothing is lost, because the status is still computed on read.
+
 ## Where each rule lives
 
 | Rule | Where | Why there |
@@ -75,6 +77,7 @@ Order status is not stored. It is derived from `placed_at`, the prep and travel 
 |---|---|---|---|
 | Plain yes handled in code | deterministic, no extra model call | model decides every time | tiny regex surface to maintain; hedged yeses fall back to the model. Evidence: 3/7 → 7/7 on ordering intents |
 | Status derived from the clock | no worker, survives free-tier sleep | scheduler or queue | status is a function, not an event log |
+| Live tracking as a loop per stream | no worker, no pub/sub; a dropped stream loses nothing | one shared ticker or a queue | each open stream holds a connection and polls the database about every 5 s, so it is capped at 50 per process |
 | Agent over plain `httpx` + SSE | few dependencies, full control of thinking blocks | an SDK | we own the stream parser (it had one bug, issue 4) |
 | Earlier turns' thinking blocks dropped when calling the API | per-turn prompt notes keep working | keep every block | the model re-derives its reasoning each turn (issue 10) |
 | Plain text in the chat UI (`textContent`) | model output cannot inject HTML | markdown renderer | no bold or lists |

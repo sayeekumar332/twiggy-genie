@@ -1,6 +1,6 @@
 # Algorithms, with worst-case time and space
 
-These are the nine algorithms that carry the behaviour of Twiggy Genie, written as algorithm boxes. Each is derived from the code (file and function named under each box). The worst-case inputs, the line-by-line cost accounting and worked numbers are in [complexity-proofs.md](complexity-proofs.md). The numbers were checked by running the real code (`scripts/verify_complexity.py`).
+These are the ten algorithms that carry the behaviour of Twiggy Genie, written as algorithm boxes. Each is derived from the code (file and function named under each box). The worst-case inputs, the line-by-line cost accounting and worked numbers are in [complexity-proofs.md](complexity-proofs.md). The numbers were checked by running the real code (`scripts/verify_complexity.py`).
 
 **Symbols**
 
@@ -312,4 +312,37 @@ Algorithm 9  PastOrders(u)
 | Space | O(W · n) |
 | Database | 1 query for the orders plus at most LIMIT = 3 restaurant lookups (checked by `tests/test_complexity_claims.py`) |
 | Worst input | the 20 newest orders are all different baskets of 25 distinct dishes each: no grouping happens, 20 keys are built and sorted |
+
+---
+
+## Algorithm 10: WatchOrder (live order tracking)
+
+`tracking.watch_order`, `tracking.stream_order`
+
+```
+Algorithm 10  WatchOrder(u, id)
+// POLL ← 5 s     MAX ← 5400 s     CAP ← 50 streams      open: number of streams open in this process
+// OrderStatus is Algorithm 8       next(order, now): seconds until the first schedule entry later than elapsed, or none
+ 1  if order id does not belong to u then return NOT_FOUND                     // same answer as a missing order
+ 2  if open ≥ CAP then return TOO_MANY_STREAMS
+ 3  open ← open + 1;   last ← none;   waited ← 0
+ 4  while true do
+ 5      order ← read the order and its restaurant                              // one short database session
+ 6      status ← OrderStatus(order, now);   wait ← next(order, now)
+ 7      if status ≠ last then send "status" event;   last ← status
+ 8      else send keep-alive
+ 9      if status ∈ {DELIVERED, CANCELLED} then send "done";   break
+10      if waited ≥ MAX then send "done" with reason timeout;   break
+11      step ← POLL if wait = none else max(0.05, min(wait, POLL))
+12      sleep(step);   waited ← waited + step
+13  end while
+14  open ← open − 1                                                            // also when the client disconnects
+```
+
+| | Worst case |
+|---|---|
+| Time per stream | at most MAX / POLL = 1,080 passes of lines 5 to 12, each O(1) (Algorithm 8 plus 2 SQL statements) |
+| Events sent | at most 5 `status` events and 1 `done`, because the status only moves forward (or to CANCELLED) |
+| Space | O(1) per stream; O(CAP) per process |
+| Worst input | a long order nobody cancels: the loop wakes every 5 s between schedule entries |
 

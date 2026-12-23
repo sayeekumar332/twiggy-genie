@@ -18,7 +18,8 @@ Modules, tables, contracts and sequences, written from the code. For the overall
 | `services.py` | All business logic | `guardrails`, `confirmations`, `orders`, `geo`, `models` |
 | `guardrails.py` | Allergen, diet, jain, open, budget, same-restaurant, high-value rules; injection pattern check | none |
 | `confirmations.py` | Create and atomically consume single-use ids | `models` |
-| `orders.py` | Order status, schedule, remaining minutes | `models` |
+| `orders.py` | Order status, schedule, remaining minutes, seconds until the next change | `models` |
+| `tracking.py` | `GET /api/orders/{id}/stream` (SSE): pushes each status change; owner check; stream cap | `services`, `orders`, `api` |
 | `auth.py` | Signup, login, tokens, profile validation, throwaway eval users | `guardrails`, `models` |
 | `geo.py` | Haversine distance and travel minutes | none |
 | `models.py`, `db.py`, `seed.py`, `errors.py`, `schemas.py` | Tables, engine and session helpers, dataset loader, the error type, response models | |
@@ -72,6 +73,7 @@ Errors come back as a tool error whose text is JSON `{"error": {"code", "message
 | `POST /orders/preview`, `POST /orders` | preview, place |
 | `GET /orders/{id}`, `POST /orders/{id}/cancel` | track, cancel |
 | `POST /chat` (SSE), `GET /chat/{session_id}`, `GET /chat/status` | the Genie chat |
+| `GET /orders/{order_id}/stream` (SSE) | live status of one of the caller's orders (see 3.5) |
 | `GET /health` (GET and HEAD) | liveness |
 
 ### 3.3 Chat stream events
@@ -88,7 +90,18 @@ Errors come back as a tool error whose text is JSON `{"error": {"code", "message
 | `CART_CHANGED`, `CONFIRMATION_USED`, `CONFIRMATION_EXPIRED`, `CANNOT_CANCEL` | 409 | the matching condition |
 | `CHAT_LIMIT` | 429 | 60 turns a day or 30 messages in a chat |
 | `CHAT_UNAVAILABLE` | 503 | no `LLM_API_KEY` |
+| `TOO_MANY_STREAMS` | 429 | 50 live order streams already open on this server |
 | `ALLERGEN`, `DIET`, `JAIN`, `CLOSED`, `BUDGET`, `MIXED_RESTAURANT`, `EMPTY_CART`, `ACK_REQUIRED`, `INVALID_INPUT`, `INVALID_CITY`, `INVALID_PROFILE`, `INVALID_ARGUMENTS`, `UNKNOWN_TOOL`, `USER_CONFIRMATION_REQUIRED` | 422 (the default) | the matching rule |
+
+### 3.5 Order stream events (`GET /api/orders/{order_id}/stream`, bearer token)
+
+| Event | When | Fields |
+|---|---|---|
+| `status` | first look, and every time the status changes | `order_id`, `status`, `restaurant`, `eta_minutes_remaining` |
+| `done` | status is DELIVERED or CANCELLED, or after 90 minutes | `order_id`, `status`, optional `reason: "timeout"` |
+| `: keep-alive` (comment) | a look with no change | none |
+
+Errors before the stream starts: 401 (no token), 404 NOT_FOUND (missing or someone else's order), 429 TOO_MANY_STREAMS.
 
 ## 4. Sequences
 
@@ -180,7 +193,7 @@ For an order with prep minutes P and travel minutes T, `prep_ends = max(P, 3)`; 
 | `EVAL_TOKEN_ENABLED` | 1 | 0 turns off `/api/eval/token` |
 | `SIMULATOR_SPEED` | 1 | order progress speed-up |
 
-The ₹2,000 limit (`HIGH_VALUE_THRESHOLD_INR`) and the 10-step, 8,000-character and 30-message limits are constants in code, not settings.
+The ₹2,000 limit (`HIGH_VALUE_THRESHOLD_INR`) and the 10-step, 8,000-character and 30-message limits are constants in code, not settings. So are the live-tracking limits in `tracking.py`: look every 5 s at most (`POLL_SECONDS`), 90 minutes per stream (`MAX_STREAM_SECONDS`), 50 open streams (`MAX_OPEN_STREAMS`).
 
 ## 8. Where each part is tested
 
@@ -191,5 +204,6 @@ The ₹2,000 limit (`HIGH_VALUE_THRESHOLD_INR`) and the 10-step, 8,000-character
 | Agent loop, gate, notes, empty replies | `test_agent` |
 | Plain-yes logic | `test_confirm` |
 | Eval judge | `test_evals` |
+| Live order tracking (order and once-only events, cancel noticed, time limit, owner-only, stream cap) | `test_tracking` |
 | Complexity claims | `test_complexity_claims` |
 | End to end on the live service | `scripts/mcp_smoke.py`, `evals/run_evals.py` |

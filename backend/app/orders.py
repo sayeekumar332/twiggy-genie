@@ -65,3 +65,16 @@ def minutes_remaining(order: Order, now: datetime) -> Optional[int]:
     elapsed = (now - order.placed_at).total_seconds() / 60 * _speed()
     left = schedule_minutes(order)["DELIVERED"] - elapsed
     return max(0, round(left / _speed()))
+
+
+def seconds_until_next_status(order: Order, now: datetime) -> Optional[float]:
+    """Real seconds until the status next changes by the clock, or None if it will not
+    (cancelled, or already delivered). Cancelling is not a clock event; the stream polls for it."""
+    if order.cancelled_at is not None:
+        return None
+    speed = _speed()
+    elapsed = (now - order.placed_at).total_seconds() / 60 * speed
+    upcoming = [start for start in schedule_minutes(order).values() if start > elapsed]
+    if not upcoming:
+        return None
+    return (min(upcoming) - elapsed) / speed * 60

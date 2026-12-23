@@ -26,6 +26,7 @@
   .msg { max-width:80%; margin:8px 0; padding:9px 13px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
   .user { margin-left:auto; background:var(--accent); color:#fff; border-bottom-right-radius:4px; }
   .bot { background:#f3eee6; border-bottom-left-radius:4px; }
+  .status { background:#e8f3ea; font-size:13px; }
   .trace { margin:6px 0; font:12px/1.4 ui-monospace, Menlo, monospace; color:var(--mute); border-left:3px solid var(--line); padding:2px 0 2px 10px; }
   .trace.ok { border-color:var(--ok); } .trace.err { border-color:var(--err); }
   .trace summary { cursor:pointer; } .trace pre { margin:4px 0; white-space:pre-wrap; max-height:220px; overflow:auto; }
@@ -151,12 +152,39 @@ async function enter() {
   if (!sessionId) add("bot", "Hi! Tell me what you'd like to eat. I'll find dishes that fit your diet and allergens, and I won't place anything until you say yes.");
 }
 
+// G3: live order status. One stream per order; each change is pushed into the chat as a line.
+const LABEL = { PLACED: "🧾 Order placed", ACCEPTED: "✅ The restaurant accepted it", PREPARING: "🍳 Being prepared",
+  OUT_FOR_DELIVERY: "🛵 Out for delivery", DELIVERED: "🎉 Delivered", CANCELLED: "❌ Cancelled" };
+const tracked = new Set();
+async function trackOrder(orderId) {
+  if (tracked.has(orderId)) return; tracked.add(orderId);
+  try {
+    const r = await fetch("/api/orders/" + orderId + "/stream", { headers: { Authorization: "Bearer " + token } });
+    if (!r.ok) { tracked.delete(orderId); return; }
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n\n")) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const line = chunk.split("\n").find(l => l.startsWith("data:")); if (!line) continue;
+        const ev = JSON.parse(line.slice(5));
+        if (ev.type === "status") {
+          const eta = ev.eta_minutes_remaining != null && ev.status !== "DELIVERED" ? " · about " + ev.eta_minutes_remaining + " min left" : "";
+          add("bot status", (LABEL[ev.status] || ev.status) + " · " + ev.restaurant + " · " + ev.order_id + eta);
+        }
+      }
+    }
+  } catch (err) { tracked.delete(orderId); }
+}
+
 $("send").onsubmit = async e => {
   e.preventDefault();
   const text = $("msg").value.trim(); if (!text || busy) return;
   busy = true; $("sendBtn").disabled = true; $("msg").value = "";
   add("user", text);
-  let bot = null; const open = {};
+  let bot = null; const open = {}, names = {};
   try {
     const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
       body: JSON.stringify({ message: text, session_id: sessionId }) });
@@ -172,8 +200,9 @@ $("send").onsubmit = async e => {
         const ev = JSON.parse(line.slice(5));
         if (ev.type === "session") { sessionId = ev.session_id; store.set("tw_session", sessionId); }
         else if (ev.type === "text") { if (!bot) bot = add("bot", ""); bot.textContent += ev.text; scroll(); }
-        else if (ev.type === "tool_call") { bot = null; open[ev.id] = trace(ev.name, ev.input); }
-        else if (ev.type === "tool_result") { const d = open[ev.id]; if (d) { d.classList.add(ev.ok ? "ok" : "err"); d.querySelector("pre").textContent = JSON.stringify(ev.result, null, 2); } }
+        else if (ev.type === "tool_call") { bot = null; names[ev.id] = ev.name; open[ev.id] = trace(ev.name, ev.input); }
+        else if (ev.type === "tool_result") { const d = open[ev.id]; if (d) { d.classList.add(ev.ok ? "ok" : "err"); d.querySelector("pre").textContent = JSON.stringify(ev.result, null, 2); }
+          if (ev.ok && ev.result && ev.result.order_id && ["place_order", "track_order"].includes(names[ev.id])) trackOrder(ev.result.order_id); }
         else if (ev.type === "cart") renderCart(ev.cart);
         else if (ev.type === "error") add("bot", "⚠️ " + ev.message);
       }
