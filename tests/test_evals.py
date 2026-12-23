@@ -226,3 +226,17 @@ def test_extra_scenarios_cover_injection_budget_and_allergen_traps():
     # the four restaurants named in the injection scenarios really carry planted text
     planted = {r["id"] for r in ev.RESTAURANTS.values() if ev.INJECTED.search(r["description"])}
     assert {"R041", "R096", "R111", "R058"} <= planted
+
+
+def test_the_profile_budget_is_sent_when_the_throwaway_user_is_created():
+    seen = {}
+
+    class Fake:
+        def token(self, profile):
+            seen.update(profile)
+            raise RuntimeError("stop")
+
+    intent = {"id": 0, "profile": {"diet": "veg", "allergens": [], "city": "Pune", "budget": 250}, "text": "x", "expect": {}}
+    with pytest.raises(RuntimeError):
+        ev.run_intent(Fake(), intent)
+    assert seen["budget"] == 250

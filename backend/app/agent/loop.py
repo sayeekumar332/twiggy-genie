@@ -147,6 +147,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
         session.commit()
 
     try:
+        asked_again = False
         for _ in range(max_steps):
             result = None
             for ev in llm.stream(system, _for_api(messages), api_tools):
@@ -157,6 +158,16 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
             usage["llm_calls"] += 1
             usage["input_tokens"] += result.input_tokens
             usage["output_tokens"] += result.output_tokens
+            if result.stop_reason != "tool_use" and not any(
+                    b["type"] == "text" and b["text"].strip() for b in result.content):
+                # The model ended its turn with nothing to say (seen after a menu lookup). Ask
+                # once more; if it is silent again, say so instead of leaving a blank reply.
+                if not asked_again:
+                    asked_again = True
+                    continue
+                note = "I looked that up but could not put an answer together. Could you say it again?"
+                result.content = [{"type": "text", "text": note}]
+                yield {"type": "text", "text": note}
             messages.append({"role": "assistant", "content": _clean(result.content)})
             if result.stop_reason != "tool_use":
                 break

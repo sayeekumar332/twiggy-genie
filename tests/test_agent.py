@@ -422,3 +422,21 @@ def test_no_note_without_a_pending_preview_or_before_the_user_has_replied():
     from app.agent.prompt import _state_note
     assert _state_note({}) == "" and _state_note({"since_preview": None, "pending": None}) == ""
     assert _state_note(_gate(0, True)) == ""
+
+
+def test_an_empty_final_reply_is_asked_for_again(session, chat, mcp_tools):
+    u, row = chat
+    events, llm = say(session, u, row, "hi", [[], [text("Which cuisine would you like?")]], mcp_tools)
+    shown = "".join(e["text"] for e in events if e["type"] == "text")
+    assert shown == "Which cuisine would you like?"
+    assert len(llm.calls) == 2
+    # the empty reply is not stored in the history
+    assert all(m["role"] != "assistant" or m["content"] for m in row.messages)
+
+
+def test_two_empty_replies_in_a_row_end_with_a_plain_sentence(session, chat, mcp_tools):
+    u, row = chat
+    events, _ = say(session, u, row, "hi", [[], []], mcp_tools)
+    shown = "".join(e["text"] for e in events if e["type"] == "text")
+    assert "could not put an answer together" in shown
+    assert events[-1]["type"] == "done"

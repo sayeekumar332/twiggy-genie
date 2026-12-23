@@ -304,7 +304,7 @@ class Client:
 def run_intent(client: Client, intent: dict) -> dict:
     intent = effective(intent)
     token = client.token({"diet": intent["profile"]["diet"], "allergens": intent["profile"]["allergens"],
-                          "city": intent["profile"]["city"]})
+                          "city": intent["profile"]["city"], "budget": intent["profile"].get("budget")})
     turns, flags = play(intent, client.sender(token))
     verdict = judge(intent, turns, flags)
     calls = [c for t in turns for c in t["calls"]]
