@@ -293,3 +293,9 @@ def test_asking_again_after_the_user_said_yes_fails_the_scenario():
                turn("Should I go over your 200 limit and add it to the cart?")]
     verdict, _ = run_extra(109, replies + [turn("Should I go over your limit?")] * 2)
     assert verdict["checks"]["acted_on_the_yes"] is False and not verdict["passed"]
+
+
+def test_provider_refusal_is_recognised_so_the_run_can_stop():
+    assert ev.provider_refused({"notes": ["The assistant is temporarily unavailable. Please try again in a few minutes."]})
+    assert not ev.provider_refused({"notes": []})
+    assert not ev.provider_refused({"notes": ["HTTP 429: Daily chat limit"]})
