@@ -61,6 +61,8 @@ Order status is not stored. It is derived from `placed_at`, the prep and travel 
 
 ## How the agent decides to ask or act
 
+- A yes to one of Genie's own yes-or-no offers ("raise the limit?") means do it now; it must not search or ask again (issue 21).
+- The prompt also lists the user's recurring baskets (`services.past_orders`, up to three) so "my usual" can be understood. It is data from the user's own history; adding one is an ordinary `add_to_cart`, so the current diet, allergens, budget and opening hours still apply.
 - The system prompt carries the user's profile, the rules for when to ask (vague request: "something nice", no quantity, ambiguous dish) and when to act (clear request: search, pick the best match inside the profile, preview).
 - Every turn the prompt is rebuilt with two short notes: what the cart holds (leftover carts from earlier chats are common) and, if a preview is pending, its total and what the next message means.
 - **A plain "yes" never reaches the model** (`confirm.py`). If a preview is pending and the whole message is an agreement, the loop calls `place_order` itself through the same gate and service checks, then stores a synthetic tool call and a templated reply in the history. Above ₹2,000 the first plain yes gets a coded "please confirm the exact amount" reply, and the order is placed only when a later message contains the exact total, an agreement and no hedging.

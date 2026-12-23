@@ -1,6 +1,6 @@
 # Algorithms, with worst-case time and space
 
-These are the eight algorithms that carry the behaviour of Twiggy Genie, written as algorithm boxes. Each is derived from the code (file and function named under each box). The worst-case inputs, the line-by-line cost accounting and worked numbers are in [complexity-proofs.md](complexity-proofs.md). The numbers were checked by running the real code (`scripts/verify_complexity.py`).
+These are the nine algorithms that carry the behaviour of Twiggy Genie, written as algorithm boxes. Each is derived from the code (file and function named under each box). The worst-case inputs, the line-by-line cost accounting and worked numbers are in [complexity-proofs.md](complexity-proofs.md). The numbers were checked by running the real code (`scripts/verify_complexity.py`).
 
 **Symbols**
 
@@ -229,7 +229,7 @@ Algorithm 7  AgentTurn(u, chat, text)
  3  d ← ConfirmDecision(text, gate)
  4  if d = place(...) then run place_order through the same gate; return a templated reply          // no model call
     if d = askExactTotal then return a templated reply                                              // no model call
- 5  system ← base prompt + cart note + pending-preview note
+ 5  system ← base prompt + PastOrders(u) note + cart note + pending-preview note
  6  spoke ← false;  retried ← false
  7  for step ← 1 to S do
  8      msgs ← chat.messages without thinking blocks of earlier turns                           // one pass over M
@@ -283,3 +283,33 @@ Algorithm 8  OrderStatus(order, now)
 | Time | O(1): the table always has 5 entries |
 | Space | O(1) |
 | Note | the status is computed from the clock, so no worker process runs and nothing is stored per status change |
+
+---
+
+## Algorithm 9: PastOrders (the user's usual orders)
+
+`services.past_orders`
+
+```
+Algorithm 9  PastOrders(u)
+// W ← 20 newest non-cancelled orders looked at      LIMIT ← 3 baskets returned
+// order.items: list of (dish, quantity), at most n = 25 distinct dishes      groups: map from basket key to a record
+ 1  O ← the W newest orders of u that are not cancelled, newest first               // one query, only u's own rows
+ 2  groups ← empty map
+ 3  for each order o ∈ O do
+ 4      key ← (o.restaurant, sorted list of (dish, quantity) in o.items)
+ 5      if key ∈ groups then groups[key].times ← groups[key].times + 1
+ 6      else groups[key] ← { restaurant: o.restaurant, items: o.items, times: 1, rank: |groups| }
+ 7  end for
+ 8  best ← the first LIMIT records of groups sorted by (times descending, rank ascending)
+ 9  for each g ∈ best do add the restaurant name to g                               // at most LIMIT lookups
+10  return best
+```
+
+| | Worst case |
+|---|---|
+| Time | O(N log W + W · n log n), N = all orders of the user (the query takes the newest W); with W = 20 and n = 25 the term W · n log n is about 2,300 steps |
+| Space | O(W · n) |
+| Database | 1 query for the orders plus at most LIMIT = 3 restaurant lookups (checked by `tests/test_complexity_claims.py`) |
+| Worst input | the 20 newest orders are all different baskets of 25 distinct dishes each: no grouping happens, 20 keys are built and sorted |
+

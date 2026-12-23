@@ -51,7 +51,7 @@ External parties: an MCP client or the chat page (users), Neon (database), Anthr
 | MCP endpoint | Eight typed tools at `/mcp`; checks the bearer token, then calls the services | `mcp_app.py` |
 | REST API | Accounts, restaurants, menu, cart, preview, orders, eval token | `api.py` |
 | Chat API and page | `POST /api/chat` streams a turn as server-sent events; the page shows messages, tool trace and cart | `chat_api.py`, `web/index.html` |
-| Genie agent | Runs the model with tools, holds the order gate, handles plain yeses without the model | `agent/` |
+| Genie agent | Runs the model with tools, holds the order gate, handles plain yeses without the model, and knows the user's recurring orders ("my usual") | `agent/` |
 | Services | All business logic: search, cart, preview, place, track, cancel | `services.py` |
 | Guardrails | Allergen, diet, jain, open, budget, same-restaurant, high-value checks | `guardrails.py` |
 | Confirmations | Single-use ids that tie a preview to a placement | `confirmations.py` |
@@ -90,7 +90,7 @@ The service, not the client, decides whether `place_order` is allowed. A client 
 1. The page posts the message and session id to `/api/chat` with the user's token.
 2. The server checks the daily turn cap and the 30-message chat cap, then opens an event stream.
 3. If a preview is waiting and the message is a plain "yes", the server places the order itself, without the model, and replies from a template.
-4. Otherwise it builds the system prompt (profile, cart, pending preview) and runs the loop: model call, tool calls through the services, results back to the model, up to 10 steps.
+4. Otherwise it builds the system prompt (profile, the user's recurring past orders, cart, pending preview) and runs the loop: model call, tool calls through the services, results back to the model, up to 10 steps.
 5. Text, tool calls, tool results and the cart are streamed as events; the history is saved.
 
 ### 4.3 Order status

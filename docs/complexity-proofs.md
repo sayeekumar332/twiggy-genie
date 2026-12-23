@@ -233,6 +233,25 @@ START = PLACED 0, ACCEPTED 1, PREPARING 2, OUT_FOR_DELIVERY 10, DELIVERED 28.
 
 ---
 
+## Algorithm 9: PastOrders
+
+### Worst-case input
+The 20 newest orders (W) are all different baskets, each with 25 distinct dishes (n): nothing groups, so line 4 builds 20 keys of 25 pairs each and the map ends with 20 records.
+
+### Cost
+- Line 1: one query for the newest W orders of this user. The database may sort all N of the user's orders to pick them, which is **O(N log W)** with a bounded top-W (N is small for one user).
+- Lines 3 to 7: for each of W orders, sorting the basket costs **O(n log n)**; a map lookup is O(n) to hash the key. Total **O(W · n log n)**.
+- Line 8: sorting at most W records is O(W log W), which is smaller than the line above.
+- Line 9: at most LIMIT = 3 restaurant lookups.
+
+### Worked example (W = 20, n = 25)
+Sorting 25 pairs takes about 25 · log₂ 25 ≈ 25 · 4.6 ≈ 116 comparisons; 20 orders give about 2,300 comparisons. SQL statements: 1 + at most 3 = at most 4. The test builds 30 orders in 6 restaurants and checks both that the statements are at most 4 and that no more than 20 orders were counted.
+
+### Space
+The 20 orders and their keys: **O(W · n)**, about 500 pairs.
+
+---
+
 ## Storage that grows without a bound
 
 These are not about one call, but a reviewer may ask:
@@ -254,3 +273,4 @@ A cleanup job for expired confirmations would be the first thing to add in produ
 | 6 ConfirmDecision | O(L), L ≤ 1000, so O(1) | O(1) | 40 and 200 character caps |
 | 7 AgentTurn | O(S·(M + t·T_tool)) server; O(S·g·T²) tokens over a chat | O(T·g) | model calls, not our code |
 | 8 OrderStatus | O(1) | O(1) | 5 table entries |
+| 9 PastOrders | O(N log W + W·n log n) | O(W·n) | at most 4 SQL statements |
