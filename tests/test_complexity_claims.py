@@ -70,3 +70,34 @@ def test_past_orders_reads_a_bounded_window_with_one_query_plus_at_most_three_lo
     finally:
         c.close()
         s.close()
+
+
+def test_watch_order_makes_two_sql_statements_per_look_and_at_most_the_bounded_number_of_looks():
+    """Algorithm 10: O(1) work per look; the number of looks is at most MAX/POLL plus the schedule entries."""
+    import asyncio
+
+    from app import tracking
+    from app.models import Order
+
+    eng, s, u = vc.build(1, 2)
+    c = vc.Counter(eng)
+    try:
+        from sqlalchemy.orm import sessionmaker
+        s.add(Order(id="ord_w", user_id=u.id, restaurant_id="R000", items=[], total=100, prep_minutes=10, travel_minutes=18,
+                    confirmation_id="cnf_w", placed_at=__import__("app.db", fromlist=["utcnow"]).utcnow()))
+        s.commit()
+        looks = []
+
+        async def go():
+            async def sleep(_):
+                looks.append(c.sql)
+            frozen = __import__("app.db", fromlist=["utcnow"]).utcnow()
+            return [x async for x in tracking.watch_order(sessionmaker(eng, expire_on_commit=False), "ord_w", sleep=sleep,
+                                                          clock=lambda: frozen, max_seconds=tracking.MAX_STREAM_SECONDS)]
+        c.reset()
+        asyncio.run(go())
+        assert len(looks) == tracking.MAX_STREAM_SECONDS // tracking.POLL_SECONDS == 1080   # frozen clock: the worst case
+        assert looks[0] == 2 and looks[1] - looks[0] == 2             # two statements per look
+    finally:
+        c.close()
+        s.close()

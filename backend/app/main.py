@@ -14,6 +14,7 @@ from .db import SessionLocal, engine as default_engine
 from .errors import ServiceError
 from .mcp_app import BearerAuthMiddleware, build_mcp
 from .models import Base, Restaurant
+from .tracking import router as tracking_router
 from .seed import seed
 
 WEB_DIR = Path(__file__).resolve().parents[2] / "web"
@@ -42,6 +43,7 @@ def create_app(session_factory: Optional[sessionmaker] = None, engine: Optional[
     app.state.session_factory = session_factory
     app.state.mcp = mcp
     app.state.llm_factory = default_llm_factory   # tests swap in a scripted fake
+    app.include_router(tracking_router)   # before `router`: /orders/{id}/stream must not be shadowed
     app.include_router(router)
     app.include_router(chat_router)
 

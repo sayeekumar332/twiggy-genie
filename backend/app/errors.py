@@ -19,6 +19,7 @@ class ServiceError(Exception):
         "CANNOT_CANCEL": 409,
         "CHAT_LIMIT": 429,
         "CHAT_UNAVAILABLE": 503,
+        "TOO_MANY_STREAMS": 429,
     }
 
     def __init__(self, code: str, message: str, details: Optional[dict[str, Any]] = None):
