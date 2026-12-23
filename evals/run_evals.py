@@ -103,6 +103,8 @@ def summarize_turn(events: list[dict], latency: float) -> dict:
              for e in events if e["type"] == "tool_result"]
     done = next((e for e in events if e["type"] == "done"), None)
     err = next((e["message"] for e in events if e["type"] == "error"), None)
+    if done is None and err is None:
+        err = "stream ended without a done event"  # a cut connection must not look like a blank answer
     return {
         "text": "".join(e["text"] for e in events if e["type"] == "text").strip(),
         "calls": calls,

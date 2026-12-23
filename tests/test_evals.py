@@ -248,3 +248,10 @@ def test_the_profile_budget_is_sent_when_the_throwaway_user_is_created():
 ])
 def test_a_budget_refusal_counts_as_an_explanation(reply):
     assert ev.EXPLAINS.search(reply)
+
+
+def test_a_stream_without_a_done_event_is_an_error_not_a_blank_answer():
+    t = ev.summarize_turn([{"type": "session", "session_id": "s"}, {"type": "tool_call", "id": "1", "name": "view_cart", "input": {}}], 1.0)
+    assert t["error"] == "stream ended without a done event"
+    ok = ev.summarize_turn([{"type": "text", "text": "hi"}, {"type": "done", "usage": {}}], 1.0)
+    assert ok["error"] is None

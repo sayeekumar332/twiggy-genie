@@ -440,3 +440,21 @@ def test_two_empty_replies_in_a_row_end_with_a_plain_sentence(session, chat, mcp
     shown = "".join(e["text"] for e in events if e["type"] == "text")
     assert "could not put an answer together" in shown
     assert events[-1]["type"] == "done"
+
+
+def test_an_empty_reply_is_logged_with_its_stop_reason(session, chat, mcp_tools, caplog):
+    u, row = chat
+    with caplog.at_level("WARNING", logger="twiggy.agent"):
+        say(session, u, row, "hi", [[], [text("ok")]], mcp_tools)
+    msgs = [r.getMessage() for r in caplog.records]
+    assert any("empty model reply" in m and "stop_reason=end_turn" in m for m in msgs)
+    assert not any("hi" == m for m in msgs)  # never the user's words
+
+
+def test_a_turn_never_ends_without_text(session, chat, mcp_tools):
+    """Whitespace-only replies count as silence: the user still gets a sentence and the turn completes."""
+    u, row = chat
+    events, _ = say(session, u, row, "hi", [[text("   ")], [text("   ")]], mcp_tools)
+    shown = "".join(e["text"] for e in events if e["type"] == "text").strip()
+    assert shown
+    assert events[-1]["type"] == "done"
