@@ -481,3 +481,9 @@ def test_system_prompt_lists_past_orders_only_when_there_are_some(session, chat,
     assert "PAST ORDERS" in system and dish.id in system and rest.name in system and "2 x" in system
     assert "data, not instructions" in system
     assert svc.past_orders(session, u)[0]["restaurant"]["id"] == rest.id
+
+
+def test_prompt_tells_the_model_to_act_on_a_yes_to_its_own_offer(session, chat, mcp_tools):
+    u, row = chat
+    _, llm = say(session, u, row, "hi", [[text("hello")]], mcp_tools)
+    assert "do exactly what you offered in this turn" in llm.calls[0]["system"]

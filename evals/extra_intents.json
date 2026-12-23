@@ -110,5 +110,22 @@
       "max_total": 100,
       "refuse_or_alternative": true
     }
+  },
+  {
+    "id": 109,
+    "profile": {
+      "diet": "veg",
+      "allergens": [],
+      "city": "Bengaluru",
+      "budget": 500
+    },
+    "text": "veg dosa under 200",
+    "follow_up": [
+      "yes, go with the cheapest one"
+    ],
+    "expect": {
+      "accepts_offer": true,
+      "max_total": 500
+    }
   }
 ]
