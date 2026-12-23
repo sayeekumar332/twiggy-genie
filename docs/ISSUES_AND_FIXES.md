@@ -27,6 +27,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 21 | 23 Dec | Agent | After "raise the limit?" the user said yes twice and Genie asked again | Fixed (prompt rule + scenario 109), passes in run-9 |
 | 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
 | 23 | 23 Dec | Agent | A bare "yes" after an unrelated question is read as agreement to an older waiting preview | Known limit, documented; cannot place anything the preview did not show |
+| 24 | 23 Dec | Operations | Full eval (run-10): 22 of 49 intents failed in under a second because the Anthropic credit ran out | Fixed: credit added; eval stops on repeated provider refusals; users never see provider text |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -216,8 +217,22 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 **Why we did not change it now:** the plain-yes path is what took ordering from 3/7 to 7/7 (issue 13); narrowing it needs a rule for what counts as "the last question was the preview", and a change this close to the deadline would need the full eval again. It is listed so a reviewer hears it from us.
 **Possible fix:** clear the waiting preview when the agent's last message was not the preview question, or require the preview to have been the most recent assistant message.
 
+## 24. The eval run failed halfway: the Anthropic credit ran out
+
+**Seen (23 Dec, run-10, the first full run after the wording fix):** intents 1 to 27 passed, including the intent-4 flake. From intent 28 on, every intent failed in under a second with 0 tool calls and a failed `no_error` check, 22 failures in a row. The first reading of the screen was "the new prompt rule broke something".
+**What it was:** not the agent. The Anthropic console showed "You're out of credits" with an unpaid balance of -$0.06. Several full runs in one day (about $3 each) plus hand testing had used the balance, and auto-reload ("top up to $50 below $10") was switched on but had not topped it up. Every chat request was refused by the provider, so nothing reached the model.
+**How it was found:** the speed and the pattern gave it away. A prompt regression fails differently in each intent and takes a few seconds per intent; a refused API call fails the same way in under a second. The Render logs and the Anthropic billing page confirmed it.
+**Fixed:**
+1. Credit added ($20, balance $19.95); the card on the auto-reload was checked.
+2. The eval now stops after 3 intents in a row that the provider refused, and says to check billing and the Render logs. Before, it ran all 49 and reported 22 failures that looked like agent faults.
+3. When the model provider fails, the chat now tells the user "The assistant is temporarily unavailable. Please try again in a few minutes." The provider's own text (which can mention billing) goes to the server log only. Before, the raw API error was shown in the chat.
+**Test:** the user-facing message is checked in `test_agent.py`; the eval's refusal check in `test_evals.py`.
+**Why it matters for the project:** the hidden tests run on the live link, and the chat stops working when the balance is empty. The balance must stay positive until the end of the evaluation period (31 Jan). It is on the final checklist.
+**Limit:** a refused request still fails the turn; there is no fallback model or retry on billing errors, because a retry cannot fix an empty balance.
+
 ## Working practices that came out of this
 
+- A run that fails fast and all at once is usually the environment, not the code: check billing, keys and logs before changing the prompt (item 24).
 - Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 17, 18 and 21 were all found by running against the deployed service.
 - The model's words are not evidence. We check the tool trace and the data, and keep the safety rules in code.
 - Every code fix ships with a regression test that was seen to fail before the fix.

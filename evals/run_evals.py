@@ -408,6 +408,11 @@ def report(records: list[dict], price_in: float | None, price_out: float | None,
     return "\n".join(lines) + "\n"
 
 
+def provider_refused(record: dict) -> bool:
+    """True when the chat answered with the provider-outage message instead of doing the intent."""
+    return any("assistant is temporarily unavailable" in str(n) for n in record.get("notes", []))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base-url", default=os.environ.get("TWIGGY_URL", DEFAULT_URL))
@@ -430,6 +435,7 @@ def main() -> int:
 
     client = Client(a.base_url)
     records = []
+    provider_errors = 0
     for intent in chosen:
         try:
             r = run_intent(client, intent)
@@ -441,6 +447,11 @@ def main() -> int:
               f"{r['text'][:44]!r}" + ("" if r["passed"] else "  <- " + ", ".join(k for k, v in r["checks"].items() if not v)))
         if r["checks"].get("no_error") is False and any("HTTP 429" in n or "HTTP 503" in n for n in r["notes"]):
             print("stopping: the service refused chat (limit or no key)")
+            break
+        provider_errors = provider_errors + 1 if provider_refused(r) else 0
+        if provider_errors >= 3:
+            print("stopping: the model provider refused 3 intents in a row (for example, no credit left). "
+                  "Check the Anthropic billing page and the Render logs, then re-run the intents after this one.")
             break
         time.sleep(a.pause)
 

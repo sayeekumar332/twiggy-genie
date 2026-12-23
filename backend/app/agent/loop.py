@@ -28,6 +28,7 @@ from .llm import LLMError
 from .prompt import build_system_prompt
 
 log = logging.getLogger("twiggy.agent")
+UNAVAILABLE_MESSAGE = "The assistant is temporarily unavailable. Please try again in a few minutes."
 
 MAX_STEPS = 10
 MAX_RESULT_CHARS = 8000
@@ -211,7 +212,8 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
         if isinstance(e, ServiceError):
             msg = e.message
         elif isinstance(e, LLMError):
-            msg = str(e)
+            log.warning("model provider error: %s", e)      # the detail (credit, overload, key) goes to the log, not to the user
+            msg = UNAVAILABLE_MESSAGE
         else:
             msg = "Unexpected error. Please try again."
         yield {"type": "error", "message": msg}

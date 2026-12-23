@@ -7,6 +7,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.agent import tools
 from app.agent.llm import LLMError, assemble, parse_sse
+from app.agent.loop import UNAVAILABLE_MESSAGE
 from app.agent.loop import run_turn
 from app.errors import ServiceError
 from app.mcp_app import build_mcp
@@ -177,7 +178,7 @@ def test_step_cap_stops_a_runaway_model(session, chat, mcp_tools):
 def test_llm_failure_before_any_action_leaves_the_chat_untouched(session, chat, mcp_tools):
     u, row = chat
     events, _ = say(session, u, row, "hi", [LLMError("Anthropic API 529: overloaded")], mcp_tools)
-    assert events[-1]["type"] == "error" and "overloaded" in events[-1]["message"]
+    assert events[-1] == {"type": "error", "message": UNAVAILABLE_MESSAGE}   # no provider detail reaches the user
     assert row.messages == []
 
 
