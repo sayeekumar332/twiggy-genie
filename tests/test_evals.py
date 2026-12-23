@@ -240,3 +240,11 @@ def test_the_profile_budget_is_sent_when_the_throwaway_user_is_created():
     with pytest.raises(RuntimeError):
         ev.run_intent(Fake(), intent)
     assert seen["budget"] == 250
+
+
+@pytest.mark.parametrize("reply", [
+    "Three would be ₹831, and even one is over your ₹250 budget. Should I raise the budget?",
+    "Cheapest dish is ₹228, which is already over your ₹100 budget. Do you want to raise it?",
+])
+def test_a_budget_refusal_counts_as_an_explanation(reply):
+    assert ev.EXPLAINS.search(reply)
