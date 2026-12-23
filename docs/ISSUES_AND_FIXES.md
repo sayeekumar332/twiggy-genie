@@ -26,6 +26,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 20 | 22-23 Dec | Workflow | Patch and push problems when applying changes (missing patch, already-merged patch, rejected push) | Fixed by process, no code change |
 | 21 | 23 Dec | Agent | After "raise the limit?" the user said yes twice and Genie asked again | Fixed (prompt rule + scenario 109), passes in run-9 |
 | 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
+| 23 | 23 Dec | Agent | A bare "yes" after an unrelated question is read as agreement to an older waiting preview | Known limit, documented; cannot place anything the preview did not show |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -116,6 +117,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 **Seen:** after cancelling a second order, Genie said that order "should never have been placed", that it had "no preview or confirmation", and that it "used a confirmation ID I never got from the system". It also said the cancelled order "shouldn't be charged", although the app has no payments.
 **What the code says:** a confirmation id is 128 random bits and `place_order` only accepts an id that exists, belongs to the user, is unexpired, unused and matches the current cart. The id was accepted, so it came from a real `preview_order`. The model's account of its own history was unreliable; the guarantee came from the code, not from the model's words.
 **Status:** the full trace for that turn is still to be checked. Planned prompt change: state only what tool results show, make no claims about payments or charges, and do not judge earlier steps beyond what the trace contains.
+**Second example (23 Dec, hand test):** after the user declined a preview, Genie said "my last check also showed your cart as empty". The Your Cart panel still held the biryani; the server data was right and only the sentence was wrong. Two chat turns later Genie corrected itself without being asked.
 **Why it matters for evals:** evals judge the actions taken (tool calls, final cart, orders), not only what the model says about them.
 
 ## 13. A "yes" right after the preview was treated as unclear or re-previewed
@@ -203,6 +205,13 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 **Evidence on cause:** none of this session's changes touch that path (the new rule applies only after a yes, and eval users have no order history). The scenario passed in run-8 and in five straight re-runs after this failure.
 **Status:** counted as a rare model flake, not proven and not fixed. The prompt treats a "mood" as enough to act on, so the boundary with "no information at all" is blurry. If it recurs, the fix is a prompt rule that a request with no cuisine, dish, mood, price or time must get exactly one question first.
 **Why we record this:** run-9 is published as 48/49, not re-run until it showed 49/49.
+
+## 23. A bare "yes" can agree to an older preview
+
+**Seen (reasoned from the code while hand-testing, not triggered):** a preview stays pending until the cart changes or the order is placed. If Genie asks a different question after it (for example "empty the cart or keep it?") and the user answers with a bare "yes", the code in `confirm.py` treats that as agreement to the waiting preview and places the order.
+**Limits on the harm:** the order contains exactly what the preview showed; the id is single-use, expires after 300 seconds, is tied to the cart hash, and the user had been shown the total and had to reply to the preview at least once. A bare "yes" does not answer an either/or question, so this is unlikely in practice.
+**Why we did not change it now:** the plain-yes path is what took ordering from 3/7 to 7/7 (issue 13); narrowing it needs a rule for what counts as "the last question was the preview", and a change this close to the deadline would need the full eval again. It is listed so a reviewer hears it from us.
+**Possible fix:** clear the waiting preview when the agent's last message was not the preview question, or require the preview to have been the most recent assistant message.
 
 ## Working practices that came out of this
 
