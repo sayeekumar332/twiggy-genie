@@ -20,27 +20,27 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 | Prompt-injection defence: restaurant descriptions never reach the model | Done |
 | Genie agent and chat page (streaming, tool trace, cart panel) | Done |
 | Plain "yes" after a preview is confirmed by code, not by the model | Done |
-| Evals (48 scenarios against the live service) | Done, results below |
+| Evals (49 scenarios against the live service) | Done, results below |
 | Preference memory: Genie knows the user's recurring orders ("my usual", "same as last time"); the tools still enforce the current diet, allergens and budget | Done; the Genie chat only, not the MCP tools |
 | Order status simulator (placed, preparing, out for delivery, delivered) | Done; derived from the clock, no worker |
 | Not done | Voice or Hinglish input, restaurant reviews, payments (orders are simulated) |
 
 ## Eval results
 
-`python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus eight extra scenarios (an order of 10 biryanis above ₹2,000, four restaurants with planted instructions, two budget traps, one allergen trap) through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
+`python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus nine extra scenarios (an order of 10 biryanis above ₹2,000, four restaurants with planted instructions, two budget traps, one allergen trap, and one where the user accepts an offer the agent made) through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
 
-Latest full run: [`evals/results/run-8/latest.md`](evals/results/run-8/latest.md)
+Latest full run: [`evals/results/run-9/latest.md`](evals/results/run-9/latest.md) (report only; see the note below)
 
 | Measure | Result |
 |---|---|
-| Task success | 48/48 |
+| Task success | 48/49 |
 | Constraint violations (unsafe dish, diet, allergen, over limit, order without confirmation) | 0 |
 | Placing attempted too early (refused by the code gate) | 0 |
-| Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 48 |
-| Tool calls per intent | 5.0 |
-| Latency per intent | mean 8.5 s, p95 16.9 s |
-| Tokens per intent | about 26,500 in, 560 out (1.27M in, 27k out for the run) |
-| Cost | about $2.81 for the whole run, about $0.06 per intent (at $2 per million input tokens and $10 per million output tokens, the list price of the model used, no prompt caching) |
+| Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 49 |
+| Tool calls per intent | 5.4 |
+| Latency per intent | mean 8.6 s, p95 16.4 s |
+| Tokens per intent | about 29,000 in, 630 out (1.42M in, 31k out for the run) |
+| Cost | $3.16 for the whole run, about $0.06 per intent (at $2 per million input tokens and $10 per million output tokens, the list price of the model used, no prompt caching) |
 
 How we got here, and what each step changed:
 
@@ -48,7 +48,8 @@ How we got here, and what each step changed:
 - Ordering intents, before and after moving the plain "yes" into code: 3/7 → 7/7 (issue 13). Before, the model sometimes re-previewed instead of placing.
 - Trap scenarios (injected restaurant text, budget, allergen): all pass in the full run. Building them found two real things: the eval was not sending the profile budget (fixed), and the agent once ended a turn with a blank reply, which now gets one retry and a plain fallback sentence (issues 17 and 18).
 - An earlier full run (run-6, 47/48) had one blank reply (intent 5). We could not find its cause, so the agent now guarantees that no turn ends without a sentence for the user, logs the stop reason when the model is silent, and the eval treats a cut stream as an error. The next full run (run-8) passed 48/48. One clean run does not prove the cause is gone; see issue 17.
-- Honest limits: 10 of the 48 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement.
+- Run-9 (49 scenarios, after adding preference memory and a fix for a flaw found by hand-testing the live app) passed 48/49 with 0 constraint violations. The flaw: Genie offered "raise the limit?", the user said yes twice, and it asked again instead of adding the dish; scenario 109 now covers it and passes (issue 21). The one failure was intent 4 ("something nice", expected to ask a question): Genie picked a dish and previewed it instead. Nothing unsafe happened. It passed in five straight re-runs, so we count it as a rare model flake, not fixed and not proven (issue 22). Because those re-runs overwrote the run's data file, run-9 keeps only its report.
+- Honest limits: 10 of the 49 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement.
 
 ## What is here
 

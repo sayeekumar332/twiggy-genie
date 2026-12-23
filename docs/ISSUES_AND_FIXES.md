@@ -24,6 +24,8 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 18 | 23 Dec | Evals | The eval never sent the profile budget; ambiguous traps; narrow "explains" check | Fixed |
 | 19 | 23 Dec | Performance | Search is quadratic in restaurants per city (one location query per restaurant) | Documented and measured; code left unchanged |
 | 20 | 22-23 Dec | Workflow | Patch and push problems when applying changes (missing patch, already-merged patch, rejected push) | Fixed by process, no code change |
+| 21 | 23 Dec | Agent | After "raise the limit?" the user said yes twice and Genie asked again | Fixed (prompt rule + scenario 109), passes in run-9 |
+| 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -185,9 +187,26 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 **Fix:** patches are written into the repository folder; before applying one, check `git log` to see whether it is already merged; for a rebuilt branch, `git push --force-with-lease` (never plain `--force`), and only on our own feature branch, never on `main`. Applied patches are moved to `patches-done`.
 **Lesson:** `main` stayed protected throughout, so none of this could reach it; the protection did its job.
 
+## 21. Genie asked again after the user said yes to its own offer
+
+**Seen:** hand-testing the live app on 23 Dec. A veg user in Bengaluru asked for "veg dosa under 200". Genie said the cheapest is Rs 272 and asked whether to raise the limit. The user said "yes", then "yes go with dosa". Genie searched again, said it was not sure what the yes was for, and asked the same question a second time.
+**Why the eval missed it:** no scenario had the user accept an offer the agent had made. Budget scenarios only checked that the agent explained the refusal.
+**Cause:** a plain yes with no waiting preview goes to the model, and the prompt said when to ask but not what to do with a yes to its own question.
+**Fix:** one rule in the prompt: after a yes-or-no question from Genie, a yes means do exactly what was offered in that turn, with no new search and no repeated question. Eval support for scripted follow-ups, and scenario 109 (the same case, ending in a placed order).
+**Result:** 109 passes in the full run (run-9). Tests: the judge passes when the agent acts and fails when it asks again.
+**Lesson:** hand-testing the real app found what 48 scripted scenarios did not. We turned the finding into a scenario instead of only fixing the prompt.
+
+## 22. "something nice" got a dish and a preview, not a question
+
+**Seen:** run-9, intent 4 ("something nice", expected: one clarifying question, no action). Genie searched, added Paneer Butter Masala (Combo) and previewed it at Rs 341.
+**Impact:** nothing unsafe; the order still waits for a yes.
+**Evidence on cause:** none of this session's changes touch that path (the new rule applies only after a yes, and eval users have no order history). The scenario passed in run-8 and in five straight re-runs after this failure.
+**Status:** counted as a rare model flake, not proven and not fixed. The prompt treats a "mood" as enough to act on, so the boundary with "no information at all" is blurry. If it recurs, the fix is a prompt rule that a request with no cuisine, dish, mood, price or time must get exactly one question first.
+**Why we record this:** run-9 is published as 48/49, not re-run until it showed 49/49.
+
 ## Working practices that came out of this
 
-- Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 17 and 18 were all found by running against the deployed service.
+- Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 17, 18 and 21 were all found by running against the deployed service.
 - The model's words are not evidence. We check the tool trace and the data, and keep the safety rules in code.
 - Every code fix ships with a regression test that was seen to fail before the fix.
 - One branch and one pull request per change; `main` is protected and requires the `test` check.
