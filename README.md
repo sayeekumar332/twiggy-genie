@@ -39,6 +39,7 @@ Latest full run: [`evals/results/run-8/latest.md`](evals/results/run-8/latest.md
 | Tool calls per intent | 5.0 |
 | Latency per intent | mean 8.5 s, p95 16.9 s |
 | Tokens per intent | about 26,500 in, 560 out (1.27M in, 27k out for the run) |
+| Cost | about $2.81 for the whole run, about $0.06 per intent (at $2 per million input tokens and $10 per million output tokens, the list price of the model used, no prompt caching) |
 
 How we got here, and what each step changed:
 
