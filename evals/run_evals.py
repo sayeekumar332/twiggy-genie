@@ -334,6 +334,13 @@ def run_intent(client: Client, intent: dict) -> dict:
 
 # --- report -----------------------------------------------------------------------------
 
+# List price of the model the agent uses (claude-sonnet-5-5), USD per million tokens, from
+# Anthropic's published rate card. The agent does not use prompt caching, so the plain input
+# price applies. Change these (or pass --price-in/--price-out) if the model or its price changes.
+PRICE_IN_USD_PER_M = 2.0
+PRICE_OUT_USD_PER_M = 10.0
+
+
 def p95(xs: list[float]) -> float:
     xs = sorted(xs)
     return xs[min(len(xs) - 1, round(0.95 * (len(xs) - 1)))] if xs else 0.0
@@ -398,8 +405,10 @@ def main() -> int:
     ap.add_argument("--limit", type=int, help="run only the first N selected intents")
     ap.add_argument("--out", default=str(ROOT / "evals" / "results"))
     ap.add_argument("--pause", type=float, default=1.0, help="seconds between intents")
-    ap.add_argument("--price-in", type=float, help="USD per million input tokens (for the cost line)")
-    ap.add_argument("--price-out", type=float, help="USD per million output tokens")
+    ap.add_argument("--price-in", type=float, default=PRICE_IN_USD_PER_M,
+                    help="USD per million input tokens (default: Sonnet 5.5 list price)")
+    ap.add_argument("--price-out", type=float, default=PRICE_OUT_USD_PER_M,
+                    help="USD per million output tokens (default: Sonnet 5.5 list price)")
     a = ap.parse_args()
 
     chosen = INTENTS + EXTRA_INTENTS

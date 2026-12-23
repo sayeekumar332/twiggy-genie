@@ -255,3 +255,10 @@ def test_a_stream_without_a_done_event_is_an_error_not_a_blank_answer():
     assert t["error"] == "stream ended without a done event"
     ok = ev.summarize_turn([{"type": "text", "text": "hi"}, {"type": "done", "usage": {}}], 1.0)
     assert ok["error"] is None
+
+
+def test_report_includes_cost_at_the_default_prices():
+    rec = {"id": 1, "profile": {"city": "Pune"}, "notes": [], "turns": [], "passed": True, "input_tokens": 1_000_000, "output_tokens": 100_000, "latency": 1.0,
+           "tool_calls": 1, "early_place_attempts": 0, "nudged": 0, "checks": {}, "text": "x"}
+    text = ev.report([rec], ev.PRICE_IN_USD_PER_M, ev.PRICE_OUT_USD_PER_M, "http://x")
+    assert "**Cost:** $3.000 total" in text
