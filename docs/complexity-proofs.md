@@ -195,7 +195,7 @@ The cost has two kinds: server work, and what is sent to the model. Both are wor
 3. **This repeats for many turns** in one chat, since each turn re-sends the whole history.
 
 ### Cost
-Per step on the server: line 8 is one pass over the M stored messages: O(M). Each tool runs one of Algorithms 1 to 5 and 8. Sending the result back truncates it to 8,000 characters. So server time per turn is **O(S · (M + t·T_tool))** with t tool calls per step.
+Per step on the server: line 8 is one pass over the M stored messages: O(M). The history is saved after each round of tool results and at the end, and each save copies the list (line 19 and line 22 of the algorithm), so a turn does at most S + 1 copies of O(M) each: O(S·M), inside the same bound. Each tool runs one of Algorithms 1 to 5 and 8. Sending the result back truncates it to 8,000 characters. So server time per turn is **O(S · (M + t·T_tool))** with t tool calls per step.
 
 Tokens sent to the model:
 - One turn: S calls, each carrying the whole history, so **O(S · H)** where H is the history size in tokens.
@@ -205,13 +205,13 @@ Space: the chat row holds all T turns: **O(T · g)**, with g at most about S × 
 
 ### Worked example
 - Worst case for one turn: S = 10 calls × 8,000 characters = 80,000 characters of tool results added to the history, about 20,000 tokens at roughly 4 characters per token (a rough conversion; JSON often uses more tokens than that). After two such turns the history is about 40,000 tokens, and a third turn would send it 10 times: about 400,000 tokens in that one turn.
-- What we measured (full run, 48 conversations of 2 to 3 turns): 1,313,915 input tokens in total, which is **27,373 per conversation**. That is about 5 tool calls per conversation, far from the worst case, because most tool results are small and conversations are short.
+- What we measured (final full run, run-20, 49 conversations of 2 to 3 turns): 1,308,338 input tokens in total, which is **26,701 per conversation**. That is 4.9 tool calls per conversation, far from the worst case, because most tool results are small and conversations are short.
 - The plain-yes path (Algorithm 6) skips the model: O(1) tokens, one tool call.
 
 ### Limits that bound it, and one that does not
 - A chat accepts at most **30 user messages** (`MAX_USER_MESSAGES_PER_SESSION`), then asks the user to start a new one; so T ≤ 30. A user may also send at most 60 chat turns a day. A message is at most 1,000 characters.
 - The cap makes the growth finite: at most 30 × 82,000 ≈ 2.5 million characters stored per chat, in the unreachable worst case.
-- What the code does not do is shorten the history inside those 30 turns. The model's context window is a hard ceiling, so a chat of many turns that all hit the 8,000-character cap would fail with an API error before the 30-message cap. For a food order (a few turns, measured 27,373 tokens for a whole conversation), this is not reached. If it were needed, the fix is to drop or summarise old tool results.
+- What the code does not do is shorten the history inside those 30 turns. The model's context window is a hard ceiling, so a chat of many turns that all hit the 8,000-character cap would fail with an API error before the 30-message cap. For a food order (a few turns, measured 26,701 tokens for a whole conversation), this is not reached. If it were needed, the fix is to drop or summarise old tool results.
 
 ---
 
