@@ -335,7 +335,9 @@ def run_intent(client: Client, intent: dict) -> dict:
         "output_tokens": sum(t["usage"].get("output_tokens", 0) for t in turns),
         "latency": sum(t["latency"] for t in turns),
         "premise_missing": intent.get("premise_missing", False),
-        "turns": [{"user_visible_text": t["text"], "tools": [(c["name"], c["ok"]) for c in t["calls"]],
+        "turns": [{"user_visible_text": t["text"], "decision": {k: t["usage"].get(k) for k in
+                                                                ("offer_detected", "no_lookup", "history_end")},
+                   "tools": [(c["name"], c["ok"]) for c in t["calls"]],
                    "detail": [{"name": c["name"], "ok": c["ok"], "input": c["input"],
                                "result": json.dumps(c["result"], ensure_ascii=False)[:500]} for c in t["calls"]]}
                   for t in turns],
@@ -403,6 +405,8 @@ def report(records: list[dict], price_in: float | None, price_out: float | None,
                 lines.append(f"- turn {i} tools: {', '.join(('' if ok else '!') + name for name, ok in t['tools']) or 'none'}")
                 for d in t.get("detail", []):
                     lines.append(f"  - {'' if d['ok'] else '!'}{d['name']} {json.dumps(d['input'], ensure_ascii=False)}")
+                if t.get("decision", {}).get("history_end") is not None:
+                    lines.append(f"  server decision: {t['decision']}")
                 lines.append(f"  reply: {t['user_visible_text'][:300].replace(chr(10), ' ')}")
             lines.append("")
     return "\n".join(lines) + "\n"

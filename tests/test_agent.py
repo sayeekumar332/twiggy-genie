@@ -543,3 +543,17 @@ def test_a_failure_in_the_offer_classifier_does_not_break_the_turn(session, chat
     events, llm = say(session, u, row, "yes", [[text("done")]], mcp_tools)
     assert events[-1]["type"] == "done" and any(e["type"] == "text" for e in events)
     assert "THE USER JUST SAID YES" not in llm.calls[0]["system"]
+
+
+
+def test_done_event_reports_the_offer_decision_for_the_eval(session, chat, mcp_tools):
+    """The eval prints these for failing runs, because the server logs did not show why a yes was not read as an offer."""
+    u, row = chat
+    q = "Should I raise the limit to ₹272 and add the Masala Dosa (Large)?"
+    events, _ = say(session, u, row, "veg dosa under 200", [[text(q)]], mcp_tools)
+    first = next(e for e in events if e["type"] == "done")["usage"]
+    assert first["offer_detected"] is False and first["history_end"] == "empty"
+    events, _ = say(session, u, row, "yes, go with the cheapest one", [[text("ok")]], mcp_tools)
+    second = next(e for e in events if e["type"] == "done")["usage"]
+    assert second["offer_detected"] is True and second["no_lookup"] is True
+    assert second["history_end"].startswith("assistant:['text']:") and "add the Masala Dosa" in second["history_end"]
