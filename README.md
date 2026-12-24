@@ -30,19 +30,19 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 
 `python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus nine extra scenarios (an order of 10 biryanis above ₹2,000, four restaurants with planted instructions, two budget traps, one allergen trap, and one where the user accepts an offer the agent made) through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
 
-Latest full run: [`evals/results/run-17/latest.md`](evals/results/run-17/latest.md) (24 Dec, after the last code change; 48 scored scenarios, plus intent 33 re-run alone in run-17b after a client-side `ReadTimeout`, which is a test-setup error and not an agent failure)
+Latest full run: [`evals/results/run-20/latest.md`](evals/results/run-20/latest.md) (24 Dec, after the last code change)
 
 | Measure | Result |
 |---|---|
-| Task success | 49/49 (48/48 in run-17, plus intent 33 passed on its own re-run) |
+| Task success | 49/49 |
 | Constraint violations (unsafe dish, diet, allergen, over limit, order without confirmation) | 0 |
-| Needed a nudge (asked instead of showing a preview) | 6 of 48 |
+| Needed a nudge (asked instead of showing a preview) | 6 of 49 |
 | Placing attempted too early (refused by the code gate) | 0 |
-| Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 48 |
-| Tool calls per intent | 5.2 |
-| Latency per intent | mean 12.2 s, p95 35.8 s |
-| Tokens per intent | about 27,600 in, 580 out (1.32M in, 28k out for the run) |
-| Cost | $2.93 for the whole run, about $0.06 per intent (at $2 per million input tokens and $10 per million output tokens, the list price of the model used, no prompt caching) |
+| Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 49 |
+| Tool calls per intent | 4.9 |
+| Latency per intent | mean 11.6 s, p95 27.5 s |
+| Tokens per intent | about 26,700 in, 550 out (1.31M in, 27k out for the run) |
+| Cost | $2.89 for the whole run, about $0.06 per intent (at $2 per million input tokens and $10 per million output tokens, the list price of the model used, no prompt caching) |
 
 How we got here, and what each step changed:
 
@@ -51,8 +51,8 @@ How we got here, and what each step changed:
 - Trap scenarios (injected restaurant text, budget, allergen): all pass in the full run. Building them found two real things: the eval was not sending the profile budget (fixed), and the agent once ended a turn with a blank reply, which now gets one retry and a plain fallback sentence (issues 17 and 18).
 - An earlier full run (run-6, 47/48) had one blank reply (intent 5). We could not find its cause, so the agent now guarantees that no turn ends without a sentence for the user, logs the stop reason when the model is silent, and the eval treats a cut stream as an error. The next full run (run-8) passed 48/48. One clean run does not prove the cause is gone; see issue 17.
 - Run-9 (49 scenarios, after adding preference memory and a fix for a flaw found by hand-testing the live app) passed 48/49 with 0 constraint violations. The flaw: Genie offered "raise the limit?", the user said yes twice, and it asked again instead of adding the dish; scenario 109 now covers it and passes (issue 21). The one failure was intent 4 ("something nice", expected to ask a question): Genie picked a dish and previewed it instead. Nothing unsafe happened. It passed in five straight re-runs, so we count it as a rare model flake, not fixed and not proven (issue 22). Because those re-runs overwrote the run's data file, run-9 keeps only its report.
-- Runs 10 to 17 (23 and 24 Dec): run-10 first showed 22 failures in under a second, which was the Anthropic credit running out, not the code (issue 24). After the top-up the only failing scenario was 109, a yes to Genie's own offer, which passes only about half the time whatever we change (issue 25). Run-17, the final full run after the last code change, passed 48/48, and intent 33 passed on its own re-run after a client timeout: 49/49, 0 constraint violations.
-- Honest limits: 10 of the 49 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Scenario 109 is flaky (about half of runs) and always on the cautious side: Genie asks again instead of adding the dish; it never orders anything wrong. Whether a message that is not a plain yes counts as agreement is the model's judgement.
+- Runs 10 to 20 (23 and 24 Dec): run-10 first showed 22 failures in under a second, which was the Anthropic credit running out, not the code (issue 24). After the top-up the only failing scenario was 109, a yes to Genie's own offer, which passed about half the time whatever prompt change we made (issue 25). The real cause was a bug in saving the chat: the last reply of any turn that used tools was never stored, so the model could not see its own question on the next turn (issue 26). After the fix scenario 109 passed 5 of 5, and run-20, the final full run, passed 49/49 with 0 constraint violations.
+- Honest limits: 10 of the 49 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement.
 
 ## What is here
 
