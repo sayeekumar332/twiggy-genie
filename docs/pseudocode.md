@@ -244,10 +244,10 @@ Algorithm 7  AgentTurn(u, chat, text)
 16          else result ← run t through the service functions (Algorithms 1 to 5, 8)
 17          send min(|result|, MAX) characters of result back to the model
 18      end for
-19      append reply and the tool results to chat.messages
+19      append reply and the tool results to chat.messages;  save a copy of chat.messages          // a new list each time (issue 26)
 20  end for
 21  if no text was sent this turn then send one plain sentence
-22  save chat.messages and gate
+22  save a copy of chat.messages, and gate                                                       // the last reply is stored too (issue 26)
 ```
 
 | | Worst case |

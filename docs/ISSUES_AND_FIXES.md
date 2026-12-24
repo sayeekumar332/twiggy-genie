@@ -24,7 +24,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 18 | 23 Dec | Evals | The eval never sent the profile budget; ambiguous traps; narrow "explains" check | Fixed |
 | 19 | 23 Dec | Performance | Search is quadratic in restaurants per city (one location query per restaurant) | Documented and measured; code left unchanged |
 | 20 | 22-23 Dec | Workflow | Patch and push problems when applying changes (missing patch, already-merged patch, rejected push) | Fixed by process, no code change |
-| 21 | 23 Dec | Agent | After "raise the limit?" the user said yes twice and Genie asked again | Fixed (prompt rule + scenario 109), passes in run-9 |
+| 21 | 23 Dec | Agent | After "raise the limit?" the user said yes twice and Genie asked again | Fixed (prompt rule + scenario 109), passes in run-9; the reliable fix was issue 26 (see 25) |
 | 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
 | 23 | 23 Dec | Agent | A bare "yes" after an unrelated question is read as agreement to an older waiting preview | Known limit, documented; cannot place anything the preview did not show |
 | 24 | 23 Dec | Operations | Full eval (run-10): 22 of 49 intents failed in under a second because the Anthropic credit ran out | Fixed: credit added; eval stops on repeated provider refusals; users never see provider text |
