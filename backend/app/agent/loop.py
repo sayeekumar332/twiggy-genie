@@ -91,6 +91,20 @@ def _for_api(messages: list[dict]) -> list[dict]:
     return out
 
 
+def _history_end(messages: list[dict]) -> str:
+    """Role, block types and the last 60 characters of the stored history's last message. It rides in the `done`
+    event so the eval can show why a yes was or was not read as an offer (issue 25); the logs were not enough."""
+    if not messages:
+        return "empty"
+    m = messages[-1]
+    c = m.get("content")
+    if isinstance(c, str):
+        return f"{m.get('role')}:str:{c[-60:]!r}"
+    types = [b.get("type") for b in c]
+    text = " ".join(b.get("text", "") for b in c if b.get("type") == "text").strip()
+    return f"{m.get('role')}:{types}:{text[-60:]!r}"
+
+
 def _clean(blocks: list[dict]) -> list[dict]:
     return [b for b in blocks if not (b["type"] == "text" and not b["text"].strip())]
 
@@ -155,7 +169,8 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
         api_tools = [t for t in full_tools if t["name"] not in confirm.LOOKUP_TOOLS]
     system = build_system_prompt(user, gate, _cart(session, user), services.past_orders(session, user),
                                  offer=offer, no_lookup=no_lookup)
-    usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0}
+    usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0,
+             "offer_detected": bool(offer), "no_lookup": no_lookup, "history_end": _history_end(base_messages)}
     acted = False
 
     def save(msgs):
