@@ -141,9 +141,14 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     if decision is not None:
         yield from _quick_confirmation(session, user, chat, messages, gate, decision, mcp_tools)
         return
-    api_tools = tools.anthropic_tools(mcp_tools)
+    offer = confirm.offered_question(base_messages, text)
+    no_lookup = bool(offer) and confirm.offer_is_an_action(offer)
+    full_tools = tools.anthropic_tools(mcp_tools)
+    api_tools = full_tools
+    if no_lookup:  # a yes to "add it?" must not turn into another search (issue 25)
+        api_tools = [t for t in full_tools if t["name"] not in confirm.LOOKUP_TOOLS]
     system = build_system_prompt(user, gate, _cart(session, user), services.past_orders(session, user),
-                                 offer=confirm.offered_question(base_messages, text))
+                                 offer=offer, no_lookup=no_lookup)
     usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0}
     acted = False
 
@@ -156,12 +161,22 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
         spoke = False  # has any text gone out this turn
         for _ in range(max_steps):
             result = None
-            for ev in llm.stream(system, _for_api(messages), api_tools):
-                if ev["type"] == "text":
-                    spoke = spoke or bool(ev["text"].strip())
-                    yield ev
-                else:
-                    result = ev["result"]
+            for attempt in (0, 1):
+                try:
+                    for ev in llm.stream(system, _for_api(messages), api_tools):
+                        if ev["type"] == "text":
+                            spoke = spoke or bool(ev["text"].strip())
+                            yield ev
+                        else:
+                            result = ev["result"]
+                    break
+                except LLMError as e:
+                    # Safety net for the restricted tool list: if the provider refuses it, try once with every tool.
+                    if attempt == 0 and no_lookup and api_tools is not full_tools and not spoke:
+                        log.warning("restricted tool list refused (%s); retrying with all tools", e)
+                        api_tools = full_tools
+                        continue
+                    raise
             usage["llm_calls"] += 1
             usage["input_tokens"] += result.input_tokens
             usage["output_tokens"] += result.output_tokens

@@ -145,3 +145,16 @@ def test_no_offer_when_the_agents_last_message_was_not_a_question_or_the_user_sp
     assert confirm.offered_question(_asked("Added it to your cart."), "yes") is None
     assert confirm.offered_question([{"role": "user", "content": "hi"}], "yes") is None
     assert confirm.offered_question([], "yes") is None
+
+
+@pytest.mark.parametrize("offer,expected", [
+    ("Should I raise the limit to ₹272 and add the Masala Dosa (Large) from Sweet Corner 85?", True),
+    ("Should I add it to your cart?", True),
+    ("Should I replace your cart with this one?", True),
+    ("Shall I look for something else under ₹200?", False),
+    ("Want me to search another city?", False),
+    ("Would you like to see the menu and add something?", False),
+    ("Anything else?", False),
+])
+def test_only_offers_that_change_the_cart_or_limit_switch_the_lookup_tools_off(offer, expected):
+    assert confirm.offer_is_an_action(offer) is expected
