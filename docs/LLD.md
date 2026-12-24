@@ -40,6 +40,8 @@ Dependency direction is one way: front ends (`api`, `mcp_app`, `agent`) call `se
 | `chat_sessions` | `id` (`ses_…`) | `messages` (JSON history in model format), `gate` (JSON), `updated_at` | index on `user_id` |
 | `chat_usage` | (`user_id`, `day`) | `turns` | composite primary key |
 
+The chat history is saved after each round of tool results and again at the end of the turn. `save()` stores a copy of the list each time: the app's sessions keep objects after commit, so saving the same list object again looked unchanged to SQLAlchemy and the last reply was lost (issue 26).
+
 **Allergen bitmask.** Bit positions follow `ALLERGENS = (dairy, egg, gluten, peanut, shellfish, soy, tree_nut)`, so dairy is bit 0 and tree_nut bit 6. The user mask and dish mask are ANDed.
 
 **Diet levels.** Dishes: veg 0, egg 1, nonveg 2. Users: veg 0, jain 0, eggetarian 1, nonveg 2. A dish is allowed when its level is at most the user's; jain users also need `jain_friendly`.
@@ -78,7 +80,7 @@ Errors come back as a tool error whose text is JSON `{"error": {"code", "message
 
 ### 3.3 Chat stream events
 
-`session` (id), `text` (chunks), `tool_call`, `tool_result` (with `ok`), `cart`, `error` (message), `done` (usage). A turn always ends with `done` or `error`.
+`session` (id), `text` (chunks), `tool_call`, `tool_result` (with `ok`), `cart`, `error` (message), `done` (usage). A turn always ends with `done` or `error`. `usage` holds token and call counts plus three diagnostics added for issue 26: `offer_detected` and `no_lookup` (what the loop decided about a yes to the agent's own question) and `history_end` (role, block types and the last 60 characters of the stored history's last message). The eval prints them for failed scenarios.
 
 ### 3.4 Error codes
 

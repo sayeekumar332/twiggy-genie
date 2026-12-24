@@ -155,6 +155,7 @@ The open `/api/eval/token` endpoint creates throwaway users on demand, as the co
 | Error after tools changed the cart | A message tells the user to check the cart and orders | History is kept |
 | A rule fails in `place_order` after the confirmation was consumed (for example the restaurant just closed) | The transaction is rolled back, so the confirmation is usable again, and the user is told why | One transaction |
 | Two identical `place_order` calls at once | One order, one `CONFIRMATION_USED` | Atomic update plus a unique constraint |
+| The browser drops the connection mid-reply | The page shows "network error"; the finished reply is there after a reload; the server may log one database error while it closes the session (issue 27) | The turn's writes were made by code that had already run; the next use of a damaged connection discards it |
 | Instance asleep | First request is slow (30 to 50 seconds), then normal | Keep-alive pings |
 | Live stream dropped (network, deploy, sleep) | The chat stops adding status lines; asking Genie "where is my order" or reloading shows the current status, because it is computed from the clock | Status is not stored per event, so nothing is lost |
 | More than 50 streams open | The page gets TOO_MANY_STREAMS and shows no live lines; tracking by asking still works | The cap |
