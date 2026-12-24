@@ -30,6 +30,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 24 | 23 Dec | Operations | Full eval (run-10): 22 of 49 intents failed in under a second because the Anthropic credit ran out | Fixed: credit added; eval stops on repeated provider refusals; users never see provider text |
 | 25 | 23-24 Dec | Agent | Scenario 109 (a yes to Genie's own offer) passed only about half the time; first blamed on the issue-12 wording rule | Fixed by issue 26: 5/5 after it, 49/49 in run-20 |
 | 26 | 24 Dec | Data | The last reply of every turn that used tools was never saved, so the model never saw its own previous question | Fixed (save a copy of the history); regression test uses the production session settings; run-20 49/49 |
+| 27 | 24 Dec | Operations | A dropped browser connection mid-reply is followed by a database error in the server log (`InternalError ... ROLLBACK`) | Known limit: no data or order is affected; not changed after the final eval |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -262,6 +263,14 @@ The numbers favour removing the rule but are too small to prove it was the cause
 **Test:** `test_the_final_reply_of_a_turn_with_tool_calls_is_saved_with_the_production_session_settings` uses `expire_on_commit=False`, and was seen to fail before the change.
 **Why we found it late:** we looked at prompts and at the logs first. What found it was making the server report its own state in the response, which does not depend on the log viewer.
 **Re-check:** scenario 109 passed 5 of 5 (run-19), with runs about half as long (10 to 24 s, 7 to 9 tool calls against 20 to 28 s and 8 to 12). The full eval was run again because the model now sees its full history: run-20 passed 49/49 with 0 constraint violations, 4.9 tool calls per intent, mean latency 11.6 s, p95 27.5 s, $2.89.
+
+## 27. A dropped connection mid-reply logs a database error (known limit)
+
+**Seen (24 Dec, 9:43 to 9:44 PM, live check):** the chat page showed "network error" in the middle of a reply (the browser lost its connection). About 20 seconds later the Render log showed `Exception in ASGI application` with `psycopg.InternalError: received 2 results from command 'ROLLBACK'`, raised twice while a session was being closed. After a page reload the finished reply was in the history, and the next orders, the cancel and the reload all worked.
+**Likely cause (not proven):** the browser dropped the stream; the server kept finishing the turn, the framework cancelled the stream and closed the database session, and that rollback overlapped the turn's last database call on another worker thread, so one connection was used twice. `pool_pre_ping=True` discards a damaged connection at its next use.
+**What it does and does not affect:** only the request whose client disconnected. Orders, carts and confirmations are written by the code that had already run; the reply was saved; later requests were fine. We saw it once, in the live check on 24 Dec.
+**Why not changed:** the fix means changing who owns the database session while a reply streams. That would make the final eval (run-20) stale, and the risk of the change is larger than the risk it removes.
+**Limit:** a disconnect in the middle of a reply shows "network error" in the page and one logged error on the server. Sending the message again, or reloading, shows the saved result.
 
 ## Working practices that came out of this
 
