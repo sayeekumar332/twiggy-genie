@@ -158,3 +158,18 @@ def test_no_offer_when_the_agents_last_message_was_not_a_question_or_the_user_sp
 ])
 def test_only_offers_that_change_the_cart_or_limit_switch_the_lookup_tools_off(offer, expected):
     assert confirm.offer_is_an_action(offer) is expected
+
+
+@pytest.mark.parametrize("reply", [
+    "I couldn't find any veg dosa under ₹200. The cheapest ones cost ₹272:\n- Sweet Corner 85: Masala Dosa, ₹272, rated 4.6\n"
+    "Should I add the ₹272 Masala Dosa from Sweet Corner 85 to your cart, even though it's over ₹200?",
+    "No veg dosa in Bengaluru is under ₹200. The cheapest is ₹272. I looked at the menu and checked the list.\n\n"
+    "Should I raise the dish limit to ₹272 and add it to your cart?",
+    "Bengaluru has no veg dosa under ₹200. Should I go over your ₹200 limit and add it to your cart?",
+])
+def test_the_earlier_sentences_of_the_reply_do_not_decide_whether_the_offer_is_an_action(reply):
+    assert confirm.offer_is_an_action(reply) is True
+
+
+def test_the_final_question_is_what_counts_for_a_lookup_offer():
+    assert confirm.offer_is_an_action("I will add it. Shall I look for something else?") is False

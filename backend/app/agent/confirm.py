@@ -55,7 +55,14 @@ def offer_is_an_action(offer: str) -> bool:
 
     A yes to "Should I add the Masala Dosa to your cart?" never needs another search: the dish and its id
     are already in the conversation. A yes to "Shall I look for something else?" does, so it is not restricted."""
-    return bool(_ACTION.search(offer)) and not _SEARCH.search(offer)
+    question = final_question(offer)
+    return bool(_ACTION.search(question)) and not _SEARCH.search(question)
+
+
+def final_question(offer: str) -> str:
+    """Only the closing question: Genie's earlier sentences ("I couldn't find any dosa...") are not the offer."""
+    parts = [p for p in re.split(r"(?<=[.!?:])\s+|\n+", offer.strip()) if p.strip()]
+    return parts[-1] if parts else offer
 
 
 def confirms_amount(text: str, total: int) -> bool:
