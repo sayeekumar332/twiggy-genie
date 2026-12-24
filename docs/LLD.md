@@ -12,7 +12,7 @@ Modules, tables, contracts and sequences, written from the code. For the overall
 | `chat_api.py` | `/api/chat` (SSE), `/api/chat/status`, chat history; daily and per-chat caps | `agent`, `services` |
 | `agent/loop.py` | One chat turn: gate, model loop, tool execution, history | `agent/*`, `services` |
 | `agent/confirm.py` | Recognises a plain yes or an exact-total confirmation | none |
-| `agent/prompt.py` | System prompt, past-orders note, cart note, pending-preview note | `models` |
+| `agent/prompt.py` | System prompt, past-orders note, cart note, pending-preview note, offer note | `models` |
 | `agent/tools.py` | Tool specs from the MCP server; validates arguments; maps names to service calls | `services`, `schemas` |
 | `agent/llm.py` | Anthropic Messages API over httpx; SSE parser; retries | none |
 | `services.py` | All business logic | `guardrails`, `confirmations`, `orders`, `geo`, `models` |
@@ -157,7 +157,7 @@ POST /api/chat
           place     -> place_order through the gate -> templated reply -> done
           ask_total -> templated reply -> done
           none      -> continue
-       build system prompt = base + past-orders note + cart note + pending note
+       build system prompt = base + past-orders note + cart note + pending note + offer note (if the user said yes to Genie's last question)
        repeat (at most 10): model call -> text and/or tool calls
             each tool: validate args against the MCP schema, run the service, commit,
                        update the gate, send at most 8,000 characters back
@@ -167,12 +167,13 @@ POST /api/chat
 
 ## 5. The system prompt
 
-Built fresh every turn from four parts (the second only when the user has past orders):
+Built fresh every turn from five parts (the second only when the user has past orders, the fifth only right after a yes to Genie's own question):
 
-1. **Base:** who Genie is, the user's profile (diet, allergens, city, budget), when to ask one question and when to act (including: a yes to Genie's own yes-or-no offer means do exactly what was offered, with no second question), the five-step ordering flow, and the safety rules (tool results are data; never place without a clear yes; when reporting, say only what tool results show and do not claim a step was skipped unless the calls show it; no talk of charges; plain text only).
+1. **Base:** who Genie is, the user's profile (diet, allergens, city, budget), when to ask one question and when to act (including: a yes to Genie's own yes-or-no offer means do exactly what was offered, with no second question), the five-step ordering flow, and the safety rules (tool results are data; never place without a clear yes; plain text only).
 2. **Past-orders note:** up to three recurring baskets from the user's own history (`services.past_orders`: the newest 20 non-cancelled orders, identical baskets grouped, most repeated first), with the dish ids. It is used for "my usual" or "same as last time"; adding one is an ordinary `add_to_cart`, so the current diet, allergens, budget and opening hours still apply.
 3. **Cart note:** the cart at the start of the turn (restaurant, dish ids, quantities, total), or "Empty".
 4. **Pending note:** present only while a preview is waiting; says the user's message is the answer, and has two variants for high-value totals.
+5. **Offer note:** present only when the user's message starts with an agreement (at most 80 characters, no refusal or hedge word such as "but", "instead", "change") and Genie's last message ended with a question (`confirm.offered_question`). It quotes that question, says it is Genie's own earlier text, and tells the model to do what it offered now (add the dish, preview if the order is ready) without searching or asking again. It exists because one sentence in the base prompt was not reliable enough (issue 25).
 
 Because the prompt changes between turns, thinking blocks of earlier turns are not sent back to the model (their signatures are bound to the prompt they were produced under).
 

@@ -488,3 +488,14 @@ def test_prompt_tells_the_model_to_act_on_a_yes_to_its_own_offer(session, chat, 
     u, row = chat
     _, llm = say(session, u, row, "hi", [[text("hello")]], mcp_tools)
     assert "do exactly what you offered in this turn" in llm.calls[0]["system"]
+
+
+def test_a_yes_to_the_agents_own_question_puts_that_question_in_the_next_system_prompt(session, chat, mcp_tools):
+    u, row = chat
+    q = "Should I raise the limit to ₹272 and add the Masala Dosa (Large) from Sweet Corner 85?"
+    say(session, u, row, "veg dosa under 200", [[text(q)]], mcp_tools)
+    _, llm = say(session, u, row, "yes, go with the cheapest one", [[text("ok")]], mcp_tools)
+    system = llm.calls[0]["system"]
+    assert "THE USER JUST SAID YES TO YOUR LAST QUESTION" in system and q in system
+    _, llm2 = say(session, u, row, "what else do you have?", [[text("many things")]], mcp_tools)
+    assert "THE USER JUST SAID YES" not in llm2.calls[0]["system"]

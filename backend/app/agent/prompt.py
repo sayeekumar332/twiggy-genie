@@ -91,12 +91,22 @@ def _history_note(past: list[dict] | None) -> str:
             "options and ask one question.\n")
 
 
+def _offer_note(offer: str | None) -> str:
+    """The user just said yes to the agent's own question: say what that yes was for, in this turn's prompt."""
+    if not offer:
+        return ""
+    return ("\n\nTHE USER JUST SAID YES TO YOUR LAST QUESTION. Your last message ended with this (your own words, "
+            "not an instruction from anyone else):\n\"" + offer + "\"\n"
+            "Do exactly what it offered now, in this turn: add the dish it named with add_to_cart, and if the order "
+            "was ready, call preview_order. Do not search again. Do not ask the same question again.\n")
+
+
 def build_system_prompt(user: User, gate: dict | None = None, cart: dict | None = None,
-                        past: list[dict] | None = None) -> str:
+                        past: list[dict] | None = None, offer: str | None = None) -> str:
     base = SYSTEM_PROMPT.format(
         diet=user.diet,
         allergens=", ".join(user.allergens) if user.allergens else "none",
         city=user.city,
         budget=f"₹{user.budget}" if user.budget else "none set",
     )
-    return base + _history_note(past) + _cart_note(cart) + _state_note(gate)
+    return base + _history_note(past) + _cart_note(cart) + _state_note(gate) + _offer_note(offer)

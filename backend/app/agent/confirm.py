@@ -25,6 +25,26 @@ def is_plain_yes(text: str) -> bool:
     return bool(t) and len(t) <= 40 and bool(_PLAIN_YES.match(t))
 
 
+_OFFER_YES = re.compile(rf"^{_YES}\b", re.I)
+
+
+def offered_question(messages: list[dict], text: str):
+    """The agent's own last question, when this message is a yes to it (and no preview is waiting).
+
+    Returns the text of the assistant's last message if it ended with a question and the user's
+    reply starts with an agreement and carries no hedge ("yes, go with the cheapest one"), else None.
+    The loop puts that question into the system prompt for this turn (issue 21 and 25)."""
+    t = text.strip()
+    if not t or len(t) > 80 or not _OFFER_YES.match(t) or _REFUSES.search(t):
+        return None
+    if not messages or messages[-1].get("role") != "assistant":
+        return None
+    content = messages[-1]["content"]
+    said = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content if b.get("type") == "text")
+    said = said.strip()
+    return said[-600:] if said.endswith("?") else None
+
+
 def confirms_amount(text: str, total: int) -> bool:
     """An agreement that contains the exact total, e.g. 'Yes, I confirm the total of ₹3430'."""
     if len(text) > 200 or not _AGREES.search(text) or _REFUSES.search(text):
