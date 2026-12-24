@@ -145,7 +145,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
         offer = confirm.offered_question(base_messages, text)
         no_lookup = bool(offer) and not confirm.offer_needs_lookup(offer)
         if offer:  # one line per yes, so a wrong decision can be read from the logs (issue 25)
-            log.info("offer note: closing question=%r no_lookup=%s", confirm.final_question(offer), no_lookup)
+            log.warning("offer note: closing question=%r no_lookup=%s", confirm.final_question(offer), no_lookup)
     except Exception:  # the note is an extra; a bug in it must never end the turn (the stream would just stop)
         log.exception("offer classification failed; continuing without the offer note")
         offer, no_lookup = None, False
