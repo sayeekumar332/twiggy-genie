@@ -45,18 +45,19 @@ def offered_question(messages: list[dict], text: str):
     return said[-600:] if said.endswith("?") else None
 
 
-_ACTION = re.compile(r"\b(add|order|place|raise|increase|go over|go above|go higher|swap|replace|switch|remove)\b", re.I)
-_SEARCH = re.compile(r"\b(search|look for|look up|look at|find|show|list|check|browse|see)\b", re.I)
+_LOOKUP = re.compile(
+    r"\b(search|look for|look up|look at|find|show|list|check|browse|see|cheaper|different|else|other|another|more|"
+    r"alternatives?|options?|similar|nearby|menu)\b", re.I)
 LOOKUP_TOOLS = ("search_restaurants", "get_menu")
 
 
-def offer_is_an_action(offer: str) -> bool:
-    """True when the question offered a change to the cart or the limit and no new lookup.
+def offer_needs_lookup(offer: str) -> bool:
+    """True when the closing question itself offers to search or show something new.
 
-    A yes to "Should I add the Masala Dosa to your cart?" never needs another search: the dish and its id
-    are already in the conversation. A yes to "Shall I look for something else?" does, so it is not restricted."""
-    question = final_question(offer)
-    return bool(_ACTION.search(question)) and not _SEARCH.search(question)
+    A yes to "Should I add the Masala Dosa to your cart?" or "Do you want to go with one of these?" never needs
+    another search: the dishes and their ids are already in the conversation. A yes to "Shall I look for something
+    cheaper?" does. Words in earlier sentences ("I couldn't find any dosa") do not count: see final_question."""
+    return bool(_LOOKUP.search(final_question(offer)))
 
 
 def final_question(offer: str) -> str:
