@@ -137,7 +137,7 @@ def _quick_confirmation(session: Session, user: User, chat: ChatSession, message
                                                       "is_error": not ok}]})
         messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
     yield {"type": "text", "text": reply}
-    chat.messages, chat.gate, chat.updated_at = messages, dict(gate), utcnow()
+    chat.messages, chat.gate, chat.updated_at = list(messages), dict(gate), utcnow()
     session.commit()
     yield {"type": "cart", "cart": _cart(session, user)}
     yield {"type": "done", "usage": usage}
@@ -174,7 +174,9 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     acted = False
 
     def save(msgs):
-        chat.messages, chat.gate, chat.updated_at = msgs, dict(gate), utcnow()
+        # a copy: assigning the same list again, after it grew, looks unchanged to SQLAlchemy when the session
+        # keeps its objects after commit (expire_on_commit=False), and the last reply would never be stored (issue 25)
+        chat.messages, chat.gate, chat.updated_at = list(msgs), dict(gate), utcnow()
         session.commit()
 
     try:

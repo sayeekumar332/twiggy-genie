@@ -28,7 +28,8 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
 | 23 | 23 Dec | Agent | A bare "yes" after an unrelated question is read as agreement to an older waiting preview | Known limit, documented; cannot place anything the preview did not show |
 | 24 | 23 Dec | Operations | Full eval (run-10): 22 of 49 intents failed in under a second because the Anthropic credit ran out | Fixed: credit added; eval stops on repeated provider refusals; users never see provider text |
-| 25 | 23-24 Dec | Agent | Scenario 109 (a yes to Genie's own offer) passes only about half the time; first blamed on the issue-12 wording rule | Known limit: five fixes did not change the rate; always fails on the cautious side, 0 violations; see the entry |
+| 25 | 23-24 Dec | Agent | Scenario 109 (a yes to Genie's own offer) passed only about half the time; first blamed on the issue-12 wording rule | Cause found in issue 26; the four prompt-side steps never had the data they needed |
+| 26 | 24 Dec | Data | The last reply of every turn that used tools was never saved, so the model never saw its own previous question | Fixed (save a copy of the history); regression test uses the production session settings |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -248,11 +249,19 @@ The numbers favour removing the rule but are too small to prove it was the cause
 **Fourth step (24 Dec):** after the classifier fix scenario 109 passed 1 of 5 and the failing traces still showed `search_restaurants` right after the yes. The question there ("Do you want to go with one of these?") contains none of the action words the classifier looked for, so nothing was removed. A list of action words cannot cover every phrasing, so the rule was inverted: after a yes the lookup tools are removed unless the closing question itself offers a lookup (`confirm.offer_needs_lookup`). A yes to "shall I look for something cheaper?" keeps them.
 **Tests:** `test_confirm.py` (what counts as a yes to an offer, and what does not: hedges, refusals, long messages, a last message that was not a question) and `test_agent.py` (the note is in that turn's prompt and gone on the next).
 **Why it was caught:** the full eval after the merge. The unit tests cannot see model behaviour. A prompt change is not done until the eval has run (items 21 and 25).
-**Result of the fix (24 Dec):** with all four steps live (PR 46), scenario 109 passed 2 of 5 (run-14), 2 of 4 (run-16) and 1 of 1 (inside the full run-17): 5 of 10. Across every attempt in this entry it passed about 4 in 10 to 5 in 10 whatever we changed, so none of the steps measurably helped. Every failure had the same shape: Genie asked again before adding the dish. There were no violations and no wrong order in any run.
-**What we do not know:** why the tool restriction does not show in the failing traces. A log line was added to print the closing question and the decision (PRs 47 and 48), but it never appeared in the Render logs, so we could not tell whether the yes was detected in production or whether the logs were not shown. We stopped there because of the deadline.
-**Why we stopped:** the scenario is a deliberately awkward case (every veg dosa costs more than the user's stated limit of ₹200), so asking before going over the limit is defensible behaviour. The guarantees live in code and held in all runs. Each further prompt-side change risked the live behaviour days before submission.
-**Next idea if there were time:** make the choice in code instead of asking the model: when the user says yes to "raise the limit to X and add Y?", add Y in code and show the preview, the way a plain yes to a preview is placed in code (issue 13).
+**Result of the fix (24 Dec):** with all four steps live (PR 46), scenario 109 passed 2 of 5 (run-14), 2 of 4 (run-16) and 1 of 1 (inside the full run-17): 5 of 10. Across every attempt in this entry it passed about 4 in 10 to 5 in 10 whatever we changed, because the history the steps relied on was incomplete (issue 26). Every failure had the same shape: Genie asked again before adding the dish. There were no violations and no wrong order in any run.
+**What it turned out to be:** none of the four steps could work, because after any turn that used tools the stored history ended with the tool results and not with Genie's own reply. On the next turn the offer note and the tool restriction found no question to react to, and the model itself could not see what it had just asked. See issue 26.
 **Limit:** the note makes a yes more reliable; it cannot make it certain. A yes that comes after an unrelated message, or a long yes with extra detail, still goes to the model without the note.
+
+## 26. The last reply of a turn that used tools was never saved
+
+**Seen (24 Dec):** the Render logs never showed the line that records an offer, so we made the server return its own decision in the `done` event (PR 47 to 50) and the eval print it. In four failing runs of scenario 109 the decision was `offer_detected: False`, and the end of the stored history was `user: tool_result`, not an assistant message. Genie's reply with the question was missing from the saved conversation.
+**Cause:** the loop saves the history after each round of tool results and once more at the end, passing the same list object each time. The app's database sessions use `expire_on_commit=False`, so SQLAlchemy compared the list with itself, saw no change, and wrote nothing the second time. The final reply of any turn with tool calls was lost. The unit tests used a default session, where the objects are reloaded after a commit, so they passed.
+**Effects:** on the next turn the model could not see its own last answer or question (it saw the tool results, then the user's message), so a "yes" to its offer had nothing to refer to; the offer note and the tool restriction of issue 25 never ran; and the chat history endpoint lacked those replies after a page reload.
+**Fix:** `save()` and the quick-confirmation path store a copy of the list (`list(messages)`), so each save differs from the last committed value.
+**Test:** `test_the_final_reply_of_a_turn_with_tool_calls_is_saved_with_the_production_session_settings` uses `expire_on_commit=False`, and was seen to fail before the change.
+**Why we found it late:** we looked at prompts and at the logs first. What found it was making the server report its own state in the response, which does not depend on the log viewer.
+**Re-check:** the full eval has to run again, because the model now sees its full history. Result below.
 
 ## Working practices that came out of this
 
@@ -261,5 +270,7 @@ The numbers favour removing the rule but are too small to prove it was the cause
 - Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 17, 18 and 21 were all found by running against the deployed service.
 - The model's words are not evidence. We check the tool trace and the data, and keep the safety rules in code.
 - Every code fix ships with a regression test that was seen to fail before the fix.
+- Tests must use the app's real session settings: a default test session hid a lost-save bug for days (item 26).
+- When the logs do not answer a question, make the program report the answer in its own output (item 26).
 - One branch and one pull request per change; `main` is protected and requires the `test` check.
 - No secrets in the repo or history. The database URL and the API key live only in Render's environment.
