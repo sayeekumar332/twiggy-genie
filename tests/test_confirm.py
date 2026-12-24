@@ -147,17 +147,20 @@ def test_no_offer_when_the_agents_last_message_was_not_a_question_or_the_user_sp
     assert confirm.offered_question([], "yes") is None
 
 
-@pytest.mark.parametrize("offer,expected", [
-    ("Should I raise the limit to ₹272 and add the Masala Dosa (Large) from Sweet Corner 85?", True),
-    ("Should I add it to your cart?", True),
-    ("Should I replace your cart with this one?", True),
-    ("Shall I look for something else under ₹200?", False),
-    ("Want me to search another city?", False),
-    ("Would you like to see the menu and add something?", False),
-    ("Anything else?", False),
+@pytest.mark.parametrize("offer,needs_lookup", [
+    ("Should I raise the limit to ₹272 and add the Masala Dosa (Large) from Sweet Corner 85?", False),
+    ("Should I add it to your cart?", False),
+    ("Should I replace your cart with this one?", False),
+    ("Do you want to go with one of these?", False),
+    ("Do you want the Masala Dosa (Large)?", False),
+    ("Shall I look for something else under ₹200?", True),
+    ("Want me to search another city?", True),
+    ("Would you like to see the menu?", True),
+    ("Do you want something cheaper?", True),
+    ("Anything else?", True),
 ])
-def test_only_offers_that_change_the_cart_or_limit_switch_the_lookup_tools_off(offer, expected):
-    assert confirm.offer_is_an_action(offer) is expected
+def test_only_questions_that_offer_a_new_lookup_keep_the_lookup_tools(offer, needs_lookup):
+    assert confirm.offer_needs_lookup(offer) is needs_lookup
 
 
 @pytest.mark.parametrize("reply", [
@@ -168,8 +171,9 @@ def test_only_offers_that_change_the_cart_or_limit_switch_the_lookup_tools_off(o
     "Bengaluru has no veg dosa under ₹200. Should I go over your ₹200 limit and add it to your cart?",
 ])
 def test_the_earlier_sentences_of_the_reply_do_not_decide_whether_the_offer_is_an_action(reply):
-    assert confirm.offer_is_an_action(reply) is True
+    assert confirm.offer_needs_lookup(reply) is False
 
 
 def test_the_final_question_is_what_counts_for_a_lookup_offer():
-    assert confirm.offer_is_an_action("I will add it. Shall I look for something else?") is False
+    assert confirm.offer_needs_lookup("I will add it. Shall I look for something else?") is True
+    assert confirm.offer_needs_lookup("I looked and could not find one. Do you want to go with the cheapest?") is False
