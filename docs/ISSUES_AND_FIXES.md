@@ -256,13 +256,16 @@ The numbers favour removing the rule but are too small to prove it was the cause
 
 ## 26. The last reply of a turn that used tools was never saved
 
-**Seen (24 Dec):** the Render logs never showed the line that records an offer, so we made the server return its own decision in the `done` event (PR 47 to 50) and the eval print it. In four failing runs of scenario 109 the decision was `offer_detected: False`, and the end of the stored history was `user: tool_result`, not an assistant message. Genie's reply with the question was missing from the saved conversation.
-**Cause:** the loop saves the history after each round of tool results and once more at the end, passing the same list object each time. The app's database sessions use `expire_on_commit=False`, so SQLAlchemy compared the list with itself, saw no change, and wrote nothing the second time. The final reply of any turn with tool calls was lost. The unit tests used a default session, where the objects are reloaded after a commit, so they passed.
-**Effects:** on the next turn the model could not see its own last answer or question (it saw the tool results, then the user's message), so a "yes" to its offer had nothing to refer to; the offer note and the tool restriction of issue 25 never ran; and the chat history endpoint lacked those replies after a page reload.
-**Fix:** `save()` and the quick-confirmation path store a copy of the list (`list(messages)`), so each save differs from the last committed value.
-**Test:** `test_the_final_reply_of_a_turn_with_tool_calls_is_saved_with_the_production_session_settings` uses `expire_on_commit=False`, and was seen to fail before the change.
-**Why we found it late:** we looked at prompts and at the logs first. What found it was making the server report its own state in the response, which does not depend on the log viewer.
-**Re-check:** scenario 109 passed 5 of 5 (run-19), with runs about half as long (10 to 24 s, 7 to 9 tool calls against 20 to 28 s and 8 to 12). The full eval was run again because the model now sees its full history: run-20 passed 49/49 with 0 constraint violations, 4.9 tool calls per intent, mean latency 11.6 s, p95 27.5 s, $2.89.
+- **Seen (24 Dec):** the Render logs never showed the line that records an offer, so we made the server return its own decision in the `done` event (PR 47 to 50) and the eval print it. In four failing runs of scenario 109 the decision was `offer_detected: False`, and the end of the stored history was `user: tool_result`, not an assistant message. Genie's reply with the question was missing from the saved conversation.
+- **Cause:** the loop saves the history after each round of tool results and once more at the end, passing the same list object each time. The app's database sessions use `expire_on_commit=False`, so SQLAlchemy compared the list with itself, saw no change, and wrote nothing the second time. The final reply of any turn with tool calls was lost. The unit tests used a default session, where the objects are reloaded after a commit, so they passed.
+- **Effects:**
+  - on the next turn the model could not see its own last answer or question (it saw the tool results, then the user's message), so a "yes" to its offer had nothing to refer to;
+  - the offer note and the tool restriction of issue 25 never ran;
+  - and the chat history endpoint lacked those replies after a page reload.
+- **Fix:** `save()` and the quick-confirmation path store a copy of the list (`list(messages)`), so each save differs from the last committed value.
+- **Test:** `test_the_final_reply_of_a_turn_with_tool_calls_is_saved_with_the_production_session_settings` uses `expire_on_commit=False`, and was seen to fail before the change.
+- **Why we found it late:** we looked at prompts and at the logs first. What found it was making the server report its own state in the response, which does not depend on the log viewer.
+- **Re-check:** scenario 109 passed 5 of 5 (run-19), with runs about half as long (10 to 24 s, 7 to 9 tool calls against 20 to 28 s and 8 to 12). The full eval was run again because the model now sees its full history: run-20 passed 49/49 with 0 constraint violations, 4.9 tool calls per intent, mean latency 11.6 s, p95 27.5 s, $2.89.
 
 ## 27. A dropped connection mid-reply logs a database error (known limit)
 
