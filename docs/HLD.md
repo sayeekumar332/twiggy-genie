@@ -91,7 +91,7 @@ The service, not the client, decides whether `place_order` is allowed. A client 
 1. The page posts the message and session id to `/api/chat` with the user's token.
 2. The server checks the daily turn cap and the 30-message chat cap, then opens an event stream.
 3. If a preview is waiting and the message is a plain "yes", the server places the order itself, without the model, and replies from a template.
-4. Otherwise it builds the system prompt (profile, the user's recurring past orders, cart, pending preview) and runs the loop: model call, tool calls through the services, results back to the model, up to 10 steps.
+4. Otherwise it builds the system prompt (profile, the user's recurring past orders, cart, pending preview, and the question the user just said yes to, if any) and runs the loop: model call, tool calls through the services, results back to the model, up to 10 steps.
 5. Text, tool calls, tool results and the cart are streamed as events; the history is saved.
 
 ### 4.3 Order status

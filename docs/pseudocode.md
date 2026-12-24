@@ -229,7 +229,7 @@ Algorithm 7  AgentTurn(u, chat, text)
  3  d ← ConfirmDecision(text, gate)
  4  if d = place(...) then run place_order through the same gate; return a templated reply          // no model call
     if d = askExactTotal then return a templated reply                                              // no model call
- 5  system ← base prompt + PastOrders(u) note + cart note + pending-preview note
+ 5  system ← base prompt + PastOrders(u) note + cart note + pending-preview note + offer note   // offer note: the last assistant question, when text is a yes to it; O(|text|)
  6  spoke ← false;  retried ← false
  7  for step ← 1 to S do
  8      msgs ← chat.messages without thinking blocks of earlier turns                           // one pass over M

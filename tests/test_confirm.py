@@ -123,3 +123,25 @@ def test_a_wrong_amount_does_not_place_a_high_value_order(session, chat, mcp_too
     events, llm = say(session, u, row, "yes, ₹100", [[text("That is not the total.")]], mcp_tools)  # reaches the model
     assert len(llm.calls) == 1 and not results(events, "place_order")
     assert session.scalar(select(func.count()).select_from(Order)) == 0
+
+
+def _asked(text):
+    return [{"role": "user", "content": "veg dosa under 200"},
+            {"role": "assistant", "content": [{"type": "text", "text": text}]}]
+
+
+@pytest.mark.parametrize("reply", ["yes", "yes, go with the cheapest one", "Yeah sure", "ok do it", "yes please"])
+def test_a_yes_to_the_agents_question_is_recognised(reply):
+    q = "Should I raise the limit to ₹272 and add the Masala Dosa (Large)?"
+    assert confirm.offered_question(_asked(q), reply) == q
+
+
+@pytest.mark.parametrize("reply", ["yes but make it two", "no", "what is the total?", "yes, instead the other one", "x" * 90])
+def test_hedged_refused_or_unrelated_replies_are_not_a_yes_to_the_offer(reply):
+    assert confirm.offered_question(_asked("Should I raise the limit?"), reply) is None
+
+
+def test_no_offer_when_the_agents_last_message_was_not_a_question_or_the_user_spoke_last():
+    assert confirm.offered_question(_asked("Added it to your cart."), "yes") is None
+    assert confirm.offered_question([{"role": "user", "content": "hi"}], "yes") is None
+    assert confirm.offered_question([], "yes") is None
