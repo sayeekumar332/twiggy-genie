@@ -28,7 +28,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
 | 23 | 23 Dec | Agent | A bare "yes" after an unrelated question is read as agreement to an older waiting preview | Known limit, documented; cannot place anything the preview did not show |
 | 24 | 23 Dec | Operations | Full eval (run-10): 22 of 49 intents failed in under a second because the Anthropic credit ran out | Fixed: credit added; eval stops on repeated provider refusals; users never see provider text |
-| 25 | 23-24 Dec | Agent | Scenario 109 (a yes to Genie's own offer) passed only about half the time; first blamed on the issue-12 wording rule | Wording rule removed; code adds an offer note, then switches the lookup tools off for that turn; see the entry for the re-run result |
+| 25 | 23-24 Dec | Agent | Scenario 109 (a yes to Genie's own offer) passes only about half the time; first blamed on the issue-12 wording rule | Known limit: five fixes did not change the rate; always fails on the cautious side, 0 violations; see the entry |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -248,7 +248,10 @@ The numbers favour removing the rule but are too small to prove it was the cause
 **Fourth step (24 Dec):** after the classifier fix scenario 109 passed 1 of 5 and the failing traces still showed `search_restaurants` right after the yes. The question there ("Do you want to go with one of these?") contains none of the action words the classifier looked for, so nothing was removed. A list of action words cannot cover every phrasing, so the rule was inverted: after a yes the lookup tools are removed unless the closing question itself offers a lookup (`confirm.offer_needs_lookup`). A yes to "shall I look for something cheaper?" keeps them.
 **Tests:** `test_confirm.py` (what counts as a yes to an offer, and what does not: hedges, refusals, long messages, a last message that was not a question) and `test_agent.py` (the note is in that turn's prompt and gone on the next).
 **Why it was caught:** the full eval after the merge. The unit tests cannot see model behaviour. A prompt change is not done until the eval has run (items 21 and 25).
-**Result of the fix:** to be filled in from the re-run of scenario 109 (five runs) after the deploy.
+**Result of the fix (24 Dec):** with all four steps live (PR 46), scenario 109 passed 2 of 5 (run-14), 2 of 4 (run-16) and 1 of 1 (inside the full run-17): 5 of 10. Across every attempt in this entry it passed about 4 in 10 to 5 in 10 whatever we changed, so none of the steps measurably helped. Every failure had the same shape: Genie asked again before adding the dish. There were no violations and no wrong order in any run.
+**What we do not know:** why the tool restriction does not show in the failing traces. A log line was added to print the closing question and the decision (PRs 47 and 48), but it never appeared in the Render logs, so we could not tell whether the yes was detected in production or whether the logs were not shown. We stopped there because of the deadline.
+**Why we stopped:** the scenario is a deliberately awkward case (every veg dosa costs more than the user's stated limit of ₹200), so asking before going over the limit is defensible behaviour. The guarantees live in code and held in all runs. Each further prompt-side change risked the live behaviour days before submission.
+**Next idea if there were time:** make the choice in code instead of asking the model: when the user says yes to "raise the limit to X and add Y?", add Y in code and show the preview, the way a plain yes to a preview is placed in code (issue 13).
 **Limit:** the note makes a yes more reliable; it cannot make it certain. A yes that comes after an unrelated message, or a long yes with extra detail, still goes to the model without the note.
 
 ## Working practices that came out of this
