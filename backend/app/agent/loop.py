@@ -141,8 +141,12 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     if decision is not None:
         yield from _quick_confirmation(session, user, chat, messages, gate, decision, mcp_tools)
         return
-    offer = confirm.offered_question(base_messages, text)
-    no_lookup = bool(offer) and confirm.offer_is_an_action(offer)
+    try:
+        offer = confirm.offered_question(base_messages, text)
+        no_lookup = bool(offer) and confirm.offer_is_an_action(offer)
+    except Exception:  # the note is an extra; a bug in it must never end the turn (the stream would just stop)
+        log.exception("offer classification failed; continuing without the offer note")
+        offer, no_lookup = None, False
     full_tools = tools.anthropic_tools(mcp_tools)
     api_tools = full_tools
     if no_lookup:  # a yes to "add it?" must not turn into another search (issue 25)

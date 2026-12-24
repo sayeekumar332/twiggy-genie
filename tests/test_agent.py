@@ -531,3 +531,15 @@ def test_if_the_provider_refuses_the_restricted_tool_list_the_turn_retries_with_
     assert "search_restaurants" not in {t["name"] for t in llm.calls[0]["tools"]}
     assert "search_restaurants" in {t["name"] for t in llm.calls[1]["tools"]}
     assert any(e["type"] == "text" for e in events) and not any(e["type"] == "error" for e in events)
+
+
+def test_a_failure_in_the_offer_classifier_does_not_break_the_turn(session, chat, mcp_tools, monkeypatch):
+    u, row = chat
+    say(session, u, row, "veg dosa under 200", [[text("Should I add it to your cart?")]], mcp_tools)
+
+    def boom(*a, **k):
+        raise RuntimeError("classifier bug")
+    monkeypatch.setattr("app.agent.confirm.offered_question", boom)
+    events, llm = say(session, u, row, "yes", [[text("done")]], mcp_tools)
+    assert events[-1]["type"] == "done" and any(e["type"] == "text" for e in events)
+    assert "THE USER JUST SAID YES" not in llm.calls[0]["system"]
