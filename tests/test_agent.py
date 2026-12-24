@@ -557,3 +557,20 @@ def test_done_event_reports_the_offer_decision_for_the_eval(session, chat, mcp_t
     second = next(e for e in events if e["type"] == "done")["usage"]
     assert second["offer_detected"] is True and second["no_lookup"] is True
     assert second["history_end"].startswith("assistant:['text']:") and "add the Masala Dosa" in second["history_end"]
+
+
+def test_the_final_reply_of_a_turn_with_tool_calls_is_saved_with_the_production_session_settings(engine, make_user):
+    """Issue 25, the real cause. The app's sessions use expire_on_commit=False. The loop saved the history after the
+    tool results and again at the end with the same list object, so the second assignment looked unchanged and the
+    final reply (the agent's own question) was never stored. Next turn the model could not see its own offer."""
+    from sqlalchemy.orm import Session
+    with Session(engine, expire_on_commit=False) as s:
+        u = make_user(budget=None)
+        row = ChatSession(id="ses_prod", user_id=u.id, messages=[], gate={})
+        s.add(row)
+        s.commit()
+        q = "Should I add the Masala Dosa (Large)?"
+        list(run_turn(s, u, row, "veg dosa under 200", FakeLLM([[use("t1", "view_cart")], [text(q)]]), [] ))
+    with Session(engine) as fresh:
+        stored = fresh.get(ChatSession, "ses_prod").messages
+    assert stored[-1]["role"] == "assistant" and stored[-1]["content"][-1]["text"] == q
