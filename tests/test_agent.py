@@ -499,3 +499,35 @@ def test_a_yes_to_the_agents_own_question_puts_that_question_in_the_next_system_
     assert "THE USER JUST SAID YES TO YOUR LAST QUESTION" in system and q in system
     _, llm2 = say(session, u, row, "what else do you have?", [[text("many things")]], mcp_tools)
     assert "THE USER JUST SAID YES" not in llm2.calls[0]["system"]
+
+
+def test_a_yes_to_an_add_offer_switches_search_and_menu_off_for_that_turn_only(session, chat, mcp_tools):
+    u, row = chat
+    q = "Should I raise the limit to ₹272 and add the Masala Dosa (Large) from Sweet Corner 85?"
+    say(session, u, row, "veg dosa under 200", [[text(q)]], mcp_tools)
+    _, llm = say(session, u, row, "yes, go with the cheapest one", [[text("ok")]], mcp_tools)
+    names = {t["name"] for t in llm.calls[0]["tools"]}
+    assert "search_restaurants" not in names and "get_menu" not in names
+    assert {"add_to_cart", "preview_order", "view_cart"} <= names
+    assert "switched off for this turn" in llm.calls[0]["system"]
+    _, llm2 = say(session, u, row, "and what else?", [[text("hm")]], mcp_tools)
+    assert "search_restaurants" in {t["name"] for t in llm2.calls[0]["tools"]}
+
+
+def test_a_yes_to_a_search_offer_keeps_the_lookup_tools(session, chat, mcp_tools):
+    u, row = chat
+    say(session, u, row, "something cheap", [[text("Shall I look for something else under ₹200?")]], mcp_tools)
+    _, llm = say(session, u, row, "yes", [[text("ok")]], mcp_tools)
+    assert "search_restaurants" in {t["name"] for t in llm.calls[0]["tools"]}
+    assert "THE USER JUST SAID YES" in llm.calls[0]["system"]
+
+
+def test_if_the_provider_refuses_the_restricted_tool_list_the_turn_retries_with_all_tools(session, chat, mcp_tools):
+    u, row = chat
+    q = "Should I add the Masala Dosa (Large) from Sweet Corner 85 to your cart?"
+    say(session, u, row, "veg dosa under 200", [[text(q)]], mcp_tools)
+    events, llm = say(session, u, row, "yes", [LLMError("Anthropic API 400: tool not defined"), [text("done")]], mcp_tools)
+    assert len(llm.calls) == 2
+    assert "search_restaurants" not in {t["name"] for t in llm.calls[0]["tools"]}
+    assert "search_restaurants" in {t["name"] for t in llm.calls[1]["tools"]}
+    assert any(e["type"] == "text" for e in events) and not any(e["type"] == "error" for e in events)

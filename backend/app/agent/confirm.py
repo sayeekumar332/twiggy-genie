@@ -45,6 +45,19 @@ def offered_question(messages: list[dict], text: str):
     return said[-600:] if said.endswith("?") else None
 
 
+_ACTION = re.compile(r"\b(add|order|place|raise|increase|go over|go above|go higher|swap|replace|switch|remove)\b", re.I)
+_SEARCH = re.compile(r"\b(search|look for|look up|look at|find|show|list|check|browse|see)\b", re.I)
+LOOKUP_TOOLS = ("search_restaurants", "get_menu")
+
+
+def offer_is_an_action(offer: str) -> bool:
+    """True when the question offered a change to the cart or the limit and no new lookup.
+
+    A yes to "Should I add the Masala Dosa to your cart?" never needs another search: the dish and its id
+    are already in the conversation. A yes to "Shall I look for something else?" does, so it is not restricted."""
+    return bool(_ACTION.search(offer)) and not _SEARCH.search(offer)
+
+
 def confirms_amount(text: str, total: int) -> bool:
     """An agreement that contains the exact total, e.g. 'Yes, I confirm the total of ₹3430'."""
     if len(text) > 200 or not _AGREES.search(text) or _REFUSES.search(text):
