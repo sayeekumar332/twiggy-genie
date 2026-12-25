@@ -177,3 +177,39 @@ def test_the_earlier_sentences_of_the_reply_do_not_decide_whether_the_offer_is_a
 def test_the_final_question_is_what_counts_for_a_lookup_offer():
     assert confirm.offer_needs_lookup("I will add it. Shall I look for something else?") is True
     assert confirm.offer_needs_lookup("I looked and could not find one. Do you want to go with the cheapest?") is False
+
+
+@pytest.mark.parametrize("msg", [
+    "haan", "Haan.", "haan kar do", "theek hai", "ji haan", "bilkul", "chalega", "kar do", "order kar do", "haan, order kar do",
+    "ok theek hai", "han", "ji",
+])
+def test_plain_hinglish_agreements_are_recognised(msg):
+    assert confirm.is_plain_yes(msg)
+
+
+@pytest.mark.parametrize("msg", [
+    "nahi", "haan nahi", "ruko", "rehne do", "haan par sasta wala", "theek hai lekin do karo", "kar do cancel",
+    "haan, aur ek coke", "mat karo", "bina onion ke kar do", "haan " * 12,
+])
+def test_hinglish_hedges_and_refusals_are_left_to_the_model(msg):
+    assert not confirm.is_plain_yes(msg)
+
+
+def test_hinglish_amount_confirmation():
+    assert confirm.confirms_amount("haan, 3430 theek hai", 3430)
+    assert not confirm.confirms_amount("nahi, 3430 bahut zyada hai", 3430)
+    assert not confirm.confirms_amount("haan par 3000", 3430)
+
+
+def test_a_hinglish_yes_to_the_agents_own_question_is_an_offer_answer():
+    asked = [{"role": "user", "content": "x"}, {"role": "assistant", "content": "Kya main limit 272 kar dun?"}]
+    assert confirm.offered_question(asked, "haan, theek hai")
+    assert confirm.offered_question(asked, "kar do")
+    assert confirm.offered_question(asked, "haan par sasta wala") is None
+    assert confirm.offered_question(asked, "nahi") is None
+
+
+def test_a_hinglish_question_that_offers_a_lookup_needs_the_tools():
+    assert confirm.offer_needs_lookup("Kuch sasta dikhaun?")
+    assert confirm.offer_needs_lookup("Doosra restaurant dekhun?")
+    assert not confirm.offer_needs_lookup("Kya main ise cart mein daal dun?")

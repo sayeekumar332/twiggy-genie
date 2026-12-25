@@ -12,12 +12,15 @@ from __future__ import annotations
 import re
 
 _FILLER = r"(?:please|pls|thanks|thank you|now|then)"
-_YES = r"(?:yes|yeah|yep|yup|y|ok|okay|sure|confirm|confirmed|correct|proceed|go ahead|do it|go for it)"
-_PLACE = r"(?:place|order|send)(?: the| this| my)?(?: order)?(?: it)?"
+_YES = (r"(?:yes|yeah|yep|yup|y|ok|okay|sure|confirm|confirmed|correct|proceed|go ahead|do it|go for it|"
+        r"haan|haa|han|ha|haanji|ji haan|ji|theek hai|thik hai|theek|bilkul|chalega|kar do|kardo|karo)")  # + Hinglish
+_PLACE = r"(?:place|order|send)(?: the| this| my)?(?: order)?(?: it)?(?: kar do| kardo| karo)?"
 _PLAIN_YES = re.compile(
     rf"^(?:{_YES}|{_PLACE})(?:[ ,.!]+(?:{_YES}|{_PLACE}|{_FILLER}))*[ ,.!]*$", re.I)
-_AGREES = re.compile(r"\b(yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|correct|right|proceed|go ahead|place|order)\b", re.I)
-_REFUSES = re.compile(r"\b(no|not|don't|dont|do not|cancel|stop|wait|hold|change|instead|but|except|without)\b", re.I)
+_AGREES = re.compile(r"\b(yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|correct|right|proceed|go ahead|place|order|"
+                     r"haan|han|ha|theek hai|thik hai|bilkul|kar do|kardo|karo)\b", re.I)
+_REFUSES = re.compile(r"\b(no|not|don't|dont|do not|cancel|stop|wait|hold|change|instead|but|except|without|"
+                      r"nahi|nahin|nhi|na|mat|ruko|rukiye|badlo|badal|lekin|par|magar|bina|chhodo|chodo|rehne do)\b", re.I)
 
 
 def is_plain_yes(text: str) -> bool:
@@ -47,7 +50,8 @@ def offered_question(messages: list[dict], text: str):
 
 _LOOKUP = re.compile(
     r"\b(search|look for|look up|look at|find|show|list|check|browse|see|cheaper|different|else|other|another|more|"
-    r"alternatives?|options?|similar|nearby|menu)\b", re.I)
+    r"alternatives?|options?|similar|nearby|menu|"
+    r"dikhaun|dikhao|dekhun|dekho|dhundu|dhoondu|dhundun|khojun|aur koi|doosra|dusra|sasta|alag)\b", re.I)
 LOOKUP_TOOLS = ("search_restaurants", "get_menu")
 
 
