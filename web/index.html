@@ -68,7 +68,7 @@
 <main id="app">
   <section id="chat">
     <div id="log"></div>
-    <form id="send"><input id="msg" placeholder="e.g. veg biryani under ₹400, not too spicy" autocomplete="off" maxlength="1000"><button id="mic" class="ghost" type="button" title="Speak (Chrome, Edge, Safari)" aria-label="Speak your order" hidden>🎤</button><button id="sendBtn">Send</button></form>
+    <form id="send"><input id="msg" placeholder="e.g. veg biryani under ₹400, not too spicy" autocomplete="off" maxlength="1000"><select id="micLang" title="Speech language" aria-label="Speech language" style="width:auto" hidden><option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="hi-IN">Hindi</option></select><button id="mic" class="ghost" type="button" title="Speak (Chrome, Edge, Safari)" aria-label="Speak your order" hidden>🎤</button><button id="sendBtn">Send</button></form>
     <div id="micNote" class="muted" aria-live="polite" style="padding:0 14px 8px;min-height:1em"></div>
   </section>
   <aside id="side">
@@ -224,12 +224,14 @@ if (token) enter().catch(() => { token = null; store.set("tw_token", null); });
 (function () {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) return;                       // unsupported browser: the button stays hidden
-  const mic = $("mic"), note = $("micNote"); mic.hidden = false;
+  const mic = $("mic"), note = $("micNote"), langSel = $("micLang"); mic.hidden = false; langSel.hidden = false;
+  try { const saved = localStorage.getItem("micLang"); if (saved) langSel.value = saved; } catch (e) {}
+  langSel.onchange = () => { try { localStorage.setItem("micLang", langSel.value); } catch (e) {} };
   let rec = null;
   const stop = () => { if (rec) rec.stop(); };
   mic.onclick = () => {
     if (rec) return stop();
-    rec = new SR(); rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
+    rec = new SR(); rec.lang = langSel.value || "en-IN"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
     const base = $("msg").value ? $("msg").value.trim() + " " : "";
     mic.classList.add("on"); note.textContent = "Listening… say your whole order, then click the mic again to stop. Check the text, fix it if needed, and press Send.";
     rec.onresult = ev => {
