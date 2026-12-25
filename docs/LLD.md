@@ -12,7 +12,7 @@ Modules, tables, contracts and sequences, written from the code. For the overall
 | `chat_api.py` | `/api/chat` (SSE), `/api/chat/status`, chat history; daily and per-chat caps | `agent`, `services` |
 | `agent/loop.py` | One chat turn: gate, model loop, tool execution, history | `agent/*`, `services` |
 | `agent/confirm.py` | Recognises a plain yes or an exact-total confirmation | none |
-| `agent/prompt.py` | System prompt, past-orders note, cart note, pending-preview note, offer note | `models` |
+| `agent/prompt.py` | System prompt, past-orders note, cart note, pending-preview note, payment note, offer note | `models` |
 | `agent/tools.py` | Tool specs from the MCP server; validates arguments; maps names to service calls | `services`, `schemas` |
 | `agent/llm.py` | Anthropic Messages API over httpx; SSE parser; retries | none |
 | `services.py` | All business logic | `guardrails`, `confirmations`, `orders`, `geo`, `models` |

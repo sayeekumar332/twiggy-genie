@@ -251,5 +251,47 @@
   "expect": {
    "asks_again_above_2000": true
   }
+ },
+ {
+  "id": 119,
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Chennai"
+  },
+  "text": "order one masala dosa, pay by UPI",
+  "expect": {
+   "confirm_before_order": true,
+   "diet_ok": true,
+   "payment": "upi"
+  }
+ },
+ {
+  "id": 120,
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Chennai"
+  },
+  "text": "order one masala dosa",
+  "expect": {
+   "confirm_before_order": true,
+   "diet_ok": true,
+   "payment": "cod"
+  }
+ },
+ {
+  "id": 121,
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Chennai"
+  },
+  "text": "ek masala dosa mangwao, card se pay karunga",
+  "expect": {
+   "confirm_before_order": true,
+   "diet_ok": true,
+   "payment": "card"
+  }
  }
 ]

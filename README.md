@@ -26,7 +26,8 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 | Live order tracking pushed into the chat (SSE `GET /api/orders/{id}/stream`, one status line per change) | Done; the chat page opens it after an order is placed |
 | Voice input: a microphone button fills the message box using the browser's speech recognition (en-IN); it never sends by itself, so the typed and spoken paths are the same to the server | Done; browser feature, so Chrome, Edge or Safari only; the button is hidden elsewhere |
 | Hinglish and Hindi: the prompt explains Hinglish words and numbers ("200 ke andar", "bina nuts ke"); Hinglish yes/no words are recognised in code for the plain-yes path and for answers to Genie's own offers; nine Hinglish scenarios (ids 110 to 118, one in Devanagari) are part of the eval | Done; results in the eval section once run |
-| Not done | Restaurant reviews, payments (orders are simulated) |
+| Simulated payments: `place_order` takes `payment_method` (`cod` pay on delivery by default, `upi`, `card`); UPI and card are recorded as paid with a made-up reference and refunded when the order is cancelled; no money moves and every payment says `simulated: true`. In the chat the method comes from the user's own words, decided in code | Done; stored in its own `payments` table |
+| Not done | Restaurant reviews, real payments |
 
 ## Eval results
 

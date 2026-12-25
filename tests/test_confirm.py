@@ -233,3 +233,60 @@ def test_devanagari_answers_to_the_agents_own_question():
     assert confirm.offered_question(asked, "नहीं") is None
     assert confirm.confirms_amount("हां, 3430 ठीक है", 3430)
     assert not confirm.confirms_amount("नहीं, 3430 ज्यादा है", 3430)
+
+
+@pytest.mark.parametrize("msg,method", [
+    ("pay by UPI", "upi"), ("yes, GPay please", "upi"), ("I'll pay with card", "card"), ("debit card", "card"),
+    ("cash on delivery", "cod"), ("pay on delivery", "cod"), ("upi no wait, card", "card"), ("card, no, cash", "cod"),
+    ("yes", None), ("veg biryani under 300", None), ("a discard pile", None),
+])
+def test_payment_method_is_read_from_the_users_words(msg, method):
+    assert confirm.payment_from_text(msg) == method
+
+
+def _preview(session, u, row, mcp_tools):
+    d = dish(session)
+    say(session, u, row, "order the cheapest", [
+        [use("t1", "add_to_cart", dish_id=d.id, quantity=1)], [use("t2", "preview_order")], [text("Place it?")],
+    ], mcp_tools)
+    return d
+
+
+def test_a_plain_yes_placed_by_code_uses_the_payment_the_user_named_earlier(session, chat, mcp_tools):
+    u, row = chat
+    _preview(session, u, row, mcp_tools)
+    say(session, u, row, "pay by UPI", [[text("Noted: UPI, simulated. Place it?")]], mcp_tools)
+    events, llm = say(session, u, row, "yes", [], mcp_tools)
+    placed = results(events, "place_order")[0]
+    assert llm.calls == [] and placed["ok"]
+    assert placed["result"]["payment"]["method"] == "upi" and placed["result"]["payment"]["status"] == "PAID"
+    assert next(e for e in events if e["type"] == "tool_call")["input"]["payment_method"] == "upi"
+    assert "Payment: UPI, paid (simulated" in next(e["text"] for e in events if e["type"] == "text")
+    assert row.gate["payment_method"] is None   # used once, then forgotten
+
+
+def test_without_a_named_method_the_order_is_pay_on_delivery_even_if_the_model_asks_for_card(session, chat, mcp_tools):
+    u, row = chat
+    _preview(session, u, row, mcp_tools)
+    cid = row.gate["pending"]["confirmation_id"]
+    events, _ = say(session, u, row, "yes, but make it quick", [
+        [use("t3", "place_order", confirmation_id=cid, payment_method="card")], [text("done")]], mcp_tools)
+    placed = results(events, "place_order")[0]
+    assert placed["ok"] and placed["result"]["payment"]["method"] == "cod"
+
+
+def test_the_model_cannot_swap_the_method_the_user_named(session, chat, mcp_tools):
+    u, row = chat
+    _preview(session, u, row, mcp_tools)
+    cid = row.gate["pending"]["confirmation_id"]
+    events, _ = say(session, u, row, "yes, pay by UPI but quickly", [
+        [use("t3", "place_order", confirmation_id=cid, payment_method="card")], [text("done")]], mcp_tools)
+    assert results(events, "place_order")[0]["result"]["payment"]["method"] == "upi"
+
+
+def test_the_prompt_mentions_a_named_payment_and_says_payment_is_simulated(session, chat, mcp_tools):
+    u, row = chat
+    from app.agent.prompt import SYSTEM_PROMPT, build_system_prompt
+    assert "Payment is simulated" in SYSTEM_PROMPT
+    assert "pay by UPI" in build_system_prompt(u, {"payment_method": "upi"})
+    assert "PAYMENT\nThe user asked" not in build_system_prompt(u, {})

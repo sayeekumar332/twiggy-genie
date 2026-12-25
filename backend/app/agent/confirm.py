@@ -27,6 +27,26 @@ _REFUSES = re.compile(_W + r"(no|not|don't|dont|do not|cancel|stop|wait|hold|cha
                       r"नहीं|नही|मत|रुको|रुकिए|बदलो|लेकिन|पर|मगर|बिना|रहने दो|छोड़ो)" + _WE, re.I)
 
 
+# Payment is simulated. The method is decided from the user's own words, in code, so a plain "yes" placed by
+# code and an order placed by the model both use what the user asked for (default: pay on delivery).
+_PAYMENT_WORDS = {
+    "upi": re.compile(r"(?<![\w])(upi|gpay|g pay|google pay|phonepe|phone pe|paytm|bhim)(?![\w])", re.I),
+    "card": re.compile(r"(?<![\w])(card|credit|debit)(?![\w])", re.I),
+    "cod": re.compile(r"(?<![\w])(cash|cash on delivery|pay on delivery|pay at delivery|cod)(?![\w])|नकद", re.I),
+}
+PAYMENT_LABEL = {"cod": "pay on delivery", "upi": "UPI", "card": "card"}
+
+
+def payment_from_text(text: str):
+    """The payment method named in this message ("pay by UPI", "card please"), the last one if several, else None."""
+    best, where = None, -1
+    for method, rx in _PAYMENT_WORDS.items():
+        for m in rx.finditer(text):
+            if m.start() > where:
+                best, where = method, m.start()
+    return best
+
+
 def is_plain_yes(text: str) -> bool:
     t = text.strip().lower()
     return bool(t) and len(t) <= 40 and bool(_PLAIN_YES.match(t))
@@ -100,11 +120,19 @@ def decide(text: str, gate: dict):
     return None
 
 
+def payment_text(payment) -> str:
+    if not payment:
+        return ""
+    m = payment["method"]
+    return "pay on delivery (simulated, no money moves)" if m == "cod" else f"{PAYMENT_LABEL[m]}, paid (simulated, no money moves)"
+
+
 def placed_text(order: dict) -> str:
     lines = [f"- {i['quantity']} x {i['name']}: ₹{i['unit_price'] * i['quantity']}" for i in order["items"]]
     eta = order.get("eta_minutes_remaining")
     return "\n".join(["Your order is placed.", "", f"- Restaurant: {order['restaurant']['name']}", *lines,
                       f"- Total: ₹{order['total']}",
+                      *([f"- Payment: {payment_text(order.get('payment'))}"] if order.get("payment") else []),
                       *([f"- ETA: about {eta} minutes"] if eta else []),
                       f"- Order id: {order['order_id']}"])
 

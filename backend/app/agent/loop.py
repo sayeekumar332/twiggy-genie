@@ -48,7 +48,16 @@ def _check_gate(gate: dict) -> None:
         )
 
 
+def _with_payment(name: str, args, gate: dict):
+    """place_order always carries the payment method the user named (default: pay on delivery): the code decides it,
+    not the model. The result is the arguments as run, and as shown in the trace."""
+    if name == "place_order" and isinstance(args, dict):
+        return {**args, "payment_method": gate.get("payment_method") or "cod"}
+    return args
+
+
 def _run_tool(session: Session, user: User, gate: dict, name: str, args, mcp_tools) -> tuple[bool, dict]:
+    args = _with_payment(name, args, gate)
     try:
         if name == "place_order":
             _check_gate(gate)
@@ -65,6 +74,8 @@ def _run_tool(session: Session, user: User, gate: dict, name: str, args, mcp_too
     elif name in ("add_to_cart", "place_order"):
         gate["since_preview"] = None
         gate["pending"] = None
+        if name == "place_order":
+            gate["payment_method"] = None
     return True, result
 
 
@@ -123,6 +134,7 @@ def _quick_confirmation(session: Session, user: User, chat: ChatSession, message
         messages.append({"role": "assistant", "content": [{"type": "text", "text": reply}]})
     else:
         call_id = "toolu_code_" + secrets.token_hex(10)
+        payload = _with_payment("place_order", payload, gate)
         yield {"type": "tool_call", "id": call_id, "name": "place_order", "input": payload}
         ok, result = _run_tool(session, user, gate, "place_order", payload, mcp_tools)
         usage["tool_calls"] = 1
@@ -151,6 +163,9 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     if gate.get("since_preview") is not None:
         gate["since_preview"] += 1
     messages.append({"role": "user", "content": text})
+    named = confirm.payment_from_text(text)
+    if named:
+        gate["payment_method"] = named  # simulated payment; applied when the order is placed
     decision = confirm.decide(text, gate)
     if decision is not None:
         yield from _quick_confirmation(session, user, chat, messages, gate, decision, mcp_tools)
@@ -222,6 +237,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
                 break
             tool_results = []
             for block in (b for b in result.content if b["type"] == "tool_use"):
+                block["input"] = _with_payment(block["name"], block["input"], gate)
                 usage["tool_calls"] += 1
                 yield {"type": "tool_call", "id": block["id"], "name": block["name"], "input": block["input"]}
                 ok, payload = _run_tool(session, user, gate, block["name"], block["input"], mcp_tools)

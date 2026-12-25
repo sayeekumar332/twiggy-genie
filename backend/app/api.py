@@ -79,6 +79,7 @@ class CartAddIn(BaseModel):
 class PlaceIn(BaseModel):
     confirmation_id: str
     acknowledged_total: Optional[int] = None
+    payment_method: str = "cod"  # cod | upi | card, all simulated
 
 
 def _profile(u: User) -> dict:
@@ -196,7 +197,7 @@ def order_preview(user: User = Depends(current_user), db: Session = Depends(get_
 
 @router.post("/orders", status_code=201)
 def order_place(body: PlaceIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    result = services.place_order(db, user, body.confirmation_id, body.acknowledged_total)
+    result = services.place_order(db, user, body.confirmation_id, body.acknowledged_total, body.payment_method)
     db.commit()
     return result
 
