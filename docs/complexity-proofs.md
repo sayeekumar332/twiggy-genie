@@ -205,7 +205,7 @@ Space: the chat row holds all T turns: **O(T · g)**, with g at most about S × 
 
 ### Worked example
 - Worst case for one turn: S = 10 calls × 8,000 characters = 80,000 characters of tool results added to the history, about 20,000 tokens at roughly 4 characters per token (a rough conversion; JSON often uses more tokens than that). After two such turns the history is about 40,000 tokens, and a third turn would send it 10 times: about 400,000 tokens in that one turn.
-- What we measured (final full run, run-20, 49 conversations of 2 to 3 turns): 1,308,338 input tokens in total, which is **26,701 per conversation**. That is 4.9 tool calls per conversation, far from the worst case, because most tool results are small and conversations are short.
+- What we measured (full run-20, 49 conversations of 2 to 3 turns; the final run-23, with 61 scenarios and the longer prompt, used 28,092 input tokens per conversation, about 5% more): 1,308,338 input tokens in total, which is **26,701 per conversation**. That is 4.9 tool calls per conversation, far from the worst case, because most tool results are small and conversations are short.
 - The plain-yes path (Algorithm 6) skips the model: O(1) tokens, one tool call.
 
 ### Limits that bound it, and one that does not
