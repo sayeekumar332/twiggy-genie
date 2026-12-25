@@ -102,7 +102,29 @@ def confirms_amount(text: str, total: int) -> bool:
     return total in numbers
 
 
-def decide(text: str, gate: dict):
+_ORDER_Q = re.compile(
+    r"\b(place|placing|order|confirm|go ahead|proceed|total|checkout|check out|pay|payment|upi|cod|cash|card|"
+    r"preview|looks? good|looks? right|correct|ready|submit|send it|okay|ok|right|good|fine|do it|everything|all set|kar doon|karun|kar du|bhej|mangau|mangaun|"
+    r"mangwa|confirm kar)\b|₹|ऑर्डर|कर दूं|कर दूँ|भेज", re.I)
+
+
+def last_question_is_other(messages: list[dict]) -> bool:
+    """True when the agent's last message ended with a question that is not about placing the order.
+
+    A bare "yes" answers the last question. If that was "Shall I empty the cart or keep it?", the waiting
+    preview must not be placed by it (issue 23). A last message with no question, or a question about the order
+    (place, total, payment, confirm), keeps the plain-yes path exactly as before."""
+    if not messages or messages[-1].get("role") != "assistant":
+        return False
+    content = messages[-1]["content"]
+    said = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content if b.get("type") == "text")
+    said = said.strip()
+    if not said.endswith("?"):
+        return False
+    return not _ORDER_Q.search(final_question(said))
+
+
+def decide(text: str, gate: dict, messages: list[dict] | None = None):
     """What to do with this user message, or None to leave it to the model.
 
     ("place", args)            place the pending order now
@@ -111,6 +133,8 @@ def decide(text: str, gate: dict):
     pending, since = gate.get("pending"), gate.get("since_preview")
     if not pending or since is None or since < 1:
         return None
+    if messages is not None and last_question_is_other(messages):
+        return None  # the yes answers another question; the model handles it (issue 23)
     if not pending.get("high_value"):
         return ("place", {"confirmation_id": pending["confirmation_id"]}) if is_plain_yes(text) else None
     if since >= 2 and confirms_amount(text, pending["total"]):

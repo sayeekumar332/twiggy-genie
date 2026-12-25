@@ -166,7 +166,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     named = confirm.payment_from_text(text)
     if named:
         gate["payment_method"] = named  # simulated payment; applied when the order is placed
-    decision = confirm.decide(text, gate)
+    decision = confirm.decide(text, gate, base_messages)
     if decision is not None:
         yield from _quick_confirmation(session, user, chat, messages, gate, decision, mcp_tools)
         return

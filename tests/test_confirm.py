@@ -325,3 +325,36 @@ def test_prompt_tells_the_model_a_hidden_dish_exists(chat):
     u, _ = chat
     p = build_system_prompt(u, {})
     assert "hidden_for_your_profile" in p and "never that it is not on Twiggy" in p
+
+
+# --- issue 23: a bare yes must not place a waiting preview when it answers another question -------------------
+
+def _a(text):
+    return [{"role": "user", "content": "x"}, {"role": "assistant", "content": [{"type": "text", "text": text}]}]
+
+
+@pytest.mark.parametrize("last,other", [
+    ("Do you want me to empty the cart or keep it?", True),
+    ("Should I look for something cheaper?", True),
+    ("Would you like a different dessert instead?", True),
+    ("Shall I place this order?", False),
+    ("Total is ₹409. Want me to go ahead?", False),
+    ("Here is your preview. Reply yes to confirm.", False),     # no question mark: unchanged
+    ("Pay by UPI or cash, and shall I proceed?", False),
+    ("Kya main order kar doon?", False),
+    ("Is that okay?", False),
+    ("Does everything look right?", False),
+])
+def test_last_question_decides_whether_a_bare_yes_is_for_the_preview(last, other):
+    from app.agent import confirm
+    assert confirm.last_question_is_other(_a(last)) is other
+    gate = {"pending": {"confirmation_id": "cnf_x", "total": 409, "high_value": False}, "since_preview": 1}
+    decision = confirm.decide("yes", gate, _a(last))
+    assert (decision is None) is other
+
+
+def test_decide_without_history_behaves_as_before():
+    from app.agent import confirm
+    gate = {"pending": {"confirmation_id": "cnf_x", "total": 409, "high_value": False}, "since_preview": 1}
+    assert confirm.decide("yes", gate)[0] == "place"
+    assert confirm.decide("yes", gate, [])[0] == "place"
