@@ -104,24 +104,26 @@ def confirms_amount(text: str, total: int) -> bool:
 
 _ORDER_Q = re.compile(
     r"\b(place|placing|order|confirm|go ahead|proceed|total|checkout|check out|pay|payment|upi|cod|cash|card|"
-    r"preview|looks? good|looks? right|correct|ready|submit|send it|okay|ok|right|good|fine|do it|everything|all set|kar doon|karun|kar du|bhej|mangau|mangaun|"
-    r"mangwa|confirm kar)\b|₹|ऑर्डर|कर दूं|कर दूँ|भेज", re.I)
+    r"preview|looks? good|looks? right|correct|ready|submit|send it|okay|ok|right|good|fine|do it|everything|all set|sounds? good|works? for you|happy with|what you wanted|want it|this one|kar doon|karun|kar du|bhej|mangau|mangaun|"
+    r"mangwa|confirm kar)\b|ऑर्डर|कर दूं|कर दूँ|भेज", re.I)
 
 
 def last_question_is_other(messages: list[dict]) -> bool:
-    """True when the agent's last message ended with a question that is not about placing the order.
+    """True when the agent's last message asks a question that is not about placing the order.
 
-    A bare "yes" answers the last question. If that was "Shall I empty the cart or keep it?", the waiting
-    preview must not be placed by it (issue 23). A last message with no question, or a question about the order
-    (place, total, payment, confirm), keeps the plain-yes path exactly as before."""
+    A bare "yes" answers the last question. If that was "Should I empty the cart or keep it?", the waiting
+    preview must not be placed by it (issue 23). The last question sentence counts wherever it sits: Genie often
+    adds a statement after it ("... It currently holds 1 x Masala Dosa, ₹272."). A message with no question, or
+    whose last question is about the order (place, total, payment, confirm), keeps the plain-yes path."""
     if not messages or messages[-1].get("role") != "assistant":
         return False
     content = messages[-1]["content"]
     said = content if isinstance(content, str) else " ".join(b.get("text", "") for b in content if b.get("type") == "text")
-    said = said.strip()
-    if not said.endswith("?"):
+    sentences = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\n+", said.strip()) if p.strip()]
+    questions = [p for p in sentences if p.endswith("?")]
+    if not questions:
         return False
-    return not _ORDER_Q.search(final_question(said))
+    return not _ORDER_Q.search(questions[-1])
 
 
 def decide(text: str, gate: dict, messages: list[dict] | None = None):
