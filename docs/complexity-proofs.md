@@ -78,6 +78,9 @@ r² exceeds r·d·log₂ d when r > d·log₂ d = 25 × 4.64 ≈ **116 restauran
 ### Tightness
 The lower bound is Ω(D) for any input in the class above: with diet and allergen as bitmask tests there is no index that skips a dish, so each of the D dishes must be examined once. The upper and lower bounds match for the linear part, which the script confirms exactly (calls = D).
 
+### Change of 25 Dec (issue 30): the blocked-dish counter
+When a dish name is searched, a dish that `CheckDish` blocks is also tested against the name once (one substring test, O(ℓ), the same cost as the name filter on line 12) and, on a match, one of at most three counters is incremented (O(1)). Every dish is visited once, so this adds at most O(D·ℓ), which is already inside the bound. Space grows by 3 integers. The bound above does not change.
+
 ---
 
 ## Algorithm 2: AddToCart

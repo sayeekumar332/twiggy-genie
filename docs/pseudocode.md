@@ -27,17 +27,20 @@ Algorithm 1  SearchRestaurants(u, F, k)
 // u: user (city, diet, allergen mask, optional coordinates)      F: filters (cuisine, rating, price, ETA, dish name, spice)
 // R[1..r]: restaurants of u.city that pass the restaurant filters   DISH[ρ]: dishes of restaurant ρ
 // M: matching dishes of one restaurant      V: result views      limit: k clamped to 1..20
+// H: count of dishes that match F.dishName but are blocked for u, by reason (ALLERGEN, DIET, JAIN)
  1  limit ← max(1, min(k, 20))
  2  R ← { ρ : ρ.city = u.city ∧ restaurantFilters(ρ, F) }                // city index
  3  DISH ← dishes of every ρ ∈ R, grouped by restaurant                  // one query, D rows
- 4  V ← ∅
+ 4  V ← ∅ ;  H ← { }
  5  for each ρ ∈ R do
  6      if u has coordinates then (la, ln) ← u.coordinates
  7      else (la, ln) ← AVG(lat, lng) over the r restaurants of u.city   // one query, scans r rows, run once per ρ
  8      travel ← max(1, ⌈haversine((la, ln), ρ) / 30 × 60⌉)
  9      M ← ∅
 10      for each δ ∈ DISH[ρ] do
-11          if CheckDish(u, δ) ≠ ∅ then continue
+11          if CheckDish(u, δ) = v ≠ ∅ then
+                if F.dishName ≠ ∅ and F.dishName ⊆ δ.name then H[v.code] ← H[v.code] + 1
+                continue                                                    // the blocked dish is never returned
 12          if δ fails the price, spice or name filter then continue
 13          eta ← δ.prep + travel
 14          if eta > F.maxEta then continue
@@ -47,7 +50,8 @@ Algorithm 1  SearchRestaurants(u, F, k)
 18      sort M by (eta, price)
 19      V ← V ∪ { view(ρ, first 3 of M, |M|) }
 20  end for
-21  return the limit best of V, ordered by (rating descending, ETA ascending)   // heap of size limit
+21  return (the limit best of V, ordered by (rating descending, ETA ascending), H)   // heap of size limit
+    // H ≠ { } with V = ∅ means: the dish exists but cannot be served to u (issue 30)
 ```
 
 | | Worst case |
@@ -184,12 +188,14 @@ Algorithm 5  CheckDish(mask, diet, δ)
 
 ## Algorithm 6: ConfirmDecision (plain yes)
 
-`agent.confirm.decide`, `is_plain_yes`, `confirms_amount`
+`agent.confirm.decide`, `last_question_is_other`, `is_plain_yes`, `confirms_amount`
 
 ```
-Algorithm 6  ConfirmDecision(text, gate)
+Algorithm 6  ConfirmDecision(text, gate, history)
 // text: the user's message      gate.pending: waiting preview (id, total, highValue) or ∅      gate.since: user messages since the preview
+// history: the conversation so far (the agent's last message is its last element)
  1  if gate.pending = ∅ or gate.since < 1 then return ∅                 // leave it to the model
+ 1a if LastQuestionIsOther(history) then return ∅                       // the yes answers another question (issue 23)
  2  p ← gate.pending
  3  if not p.highValue then
  4      if IsPlainYes(text) then return place(p.id)
@@ -197,6 +203,12 @@ Algorithm 6  ConfirmDecision(text, gate)
  6  if gate.since ≥ 2 and ConfirmsAmount(text, p.total) then return place(p.id, p.total)
  7  if IsPlainYes(text) or ConfirmsAmount(text, p.total) then return askExactTotal(p)
  8  return ∅
+
+Algorithm 6c  LastQuestionIsOther(history)
+ 1  m ← text of the last message if its author is the agent, else return false
+ 2  Q ← sentences of m that end with "?"                                // the last question counts wherever it sits in m
+ 3  if Q = ∅ then return false
+ 4  return Q[|Q|] has no order word (place, order, confirm, total, pay, okay, right, ...)   // a price alone is not an order word
 
 Algorithm 6a  IsPlainYes(text)
  1  t ← trim(lowercase(text))
@@ -210,7 +222,7 @@ Algorithm 6b  ConfirmsAmount(text, total)
 
 | | Worst case |
 |---|---|
-| Time | O(L) for a message of L characters (trim and lower-case), and L ≤ 1000, so O(1); the pattern work is capped at 40 and 200 characters; the largest single cost is converting a run of up to 200 digits to an integer, at most 200² character steps |
+| Time | O(L) for a message of L characters (trim and lower-case); 6c is O(M) for the agent's last message of M characters (at most 4,000 in practice), and L ≤ 1000, so O(1); the pattern work is capped at 40 and 200 characters; the largest single cost is converting a run of up to 200 digits to an integer, at most 200² character steps |
 | Space | O(1) |
 | Worst input | a 200-character message made of one long digit run, or a 40-character string of repeated words such as "order order order" |
 
