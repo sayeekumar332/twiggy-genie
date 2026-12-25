@@ -183,7 +183,7 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     if no_lookup:  # a yes to "add it?" must not turn into another search (issue 25)
         api_tools = [t for t in full_tools if t["name"] not in confirm.LOOKUP_TOOLS]
     system = build_system_prompt(user, gate, _cart(session, user), services.past_orders(session, user),
-                                 offer=offer, no_lookup=no_lookup)
+                                 offer=offer, no_lookup=no_lookup, latest=text)
     usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0,
              "offer_detected": bool(offer), "no_lookup": no_lookup, "history_end": _history_end(base_messages)}
     acted = False

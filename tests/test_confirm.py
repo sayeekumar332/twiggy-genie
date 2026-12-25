@@ -290,3 +290,18 @@ def test_the_prompt_mentions_a_named_payment_and_says_payment_is_simulated(sessi
     assert "Payment is simulated" in SYSTEM_PROMPT
     assert "pay by UPI" in build_system_prompt(u, {"payment_method": "upi"})
     assert "PAYMENT\nThe user asked" not in build_system_prompt(u, {})
+
+
+def test_reply_language_is_decided_in_code_from_the_latest_message(chat):
+    from app.agent.prompt import build_system_prompt, reply_language
+    u, _ = chat
+    assert reply_language("chicken biryani for two") == "english"
+    assert reply_language("make it two") == "english"
+    assert reply_language("they do not have it, what can I do") == "english"
+    assert reply_language("yes") == "english"
+    assert reply_language("ek masala dosa chahiye, 200 ke andar") == "hinglish"
+    assert reply_language("haan par sasta wala") == "hinglish"
+    assert reply_language("एक मसाला डोसा चाहिए") == "hindi"
+    assert "REPLY LANGUAGE FOR THIS TURN: English" in build_system_prompt(u, {}, latest="chicken biryani for two")
+    assert "Devanagari" in build_system_prompt(u, {}, latest="एक डोसा")
+    assert "REPLY LANGUAGE" not in build_system_prompt(u, {})

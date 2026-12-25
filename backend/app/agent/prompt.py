@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from ..models import User
 
 SYSTEM_PROMPT = """\
@@ -118,8 +120,41 @@ def _offer_note(offer: str | None, no_lookup: bool = False) -> str:
                "tool results above.\n" if no_lookup else ""))
 
 
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+# romanised Hindi words that are not English words; "do", "par", "to" are left out on purpose
+_HINGLISH = re.compile(
+    r"(?<![a-z])(chahiye|chahie|chahiyen|haan|haa|nahi|nahin|mat|ruko|rehne|mangwao|mangao|bhejo|bhej|theek|bilkul|"
+    r"chalega|sasta|sasti|wala|wali|andar|ander|tak|kar|karo|dena|dedo|ek|teen|paanch|panch|chaar|char|sau|bees|"
+    r"kya|mujhe|mere|aap|hai|hain|kitna|kitne|aur|lekin|bina|abhi|jaldi|khana|dikhao|batao)(?![a-z])", re.I)
+
+
+def reply_language(text: str | None) -> str:
+    """The language of the user's latest message: 'hindi' (Devanagari), 'hinglish' (two or more Hindi words in
+    Roman letters) or 'english'. Decided in code, so the model does not copy the language of its own earlier replies."""
+    t = text or ""
+    if _DEVANAGARI.search(t):
+        return "hindi"
+    if len(set(m.group(1).lower() for m in _HINGLISH.finditer(t))) >= 2:
+        return "hinglish"
+    return "english"
+
+
+def _language_note(latest: str | None) -> str:
+    if latest is None:
+        return ""
+    lang = reply_language(latest)
+    if lang == "hindi":
+        return "\n\nREPLY LANGUAGE FOR THIS TURN: Hindi in Devanagari, because the user's latest message is in Devanagari.\n"
+    if lang == "hinglish":
+        return ("\n\nREPLY LANGUAGE FOR THIS TURN: Hinglish (Hindi in Roman letters mixed with English), because the "
+                "user's latest message is Hinglish.\n")
+    return ("\n\nREPLY LANGUAGE FOR THIS TURN: English. The user's latest message is in English, so write the whole "
+            "reply in English, even if your earlier replies in this chat were in Hindi or Hinglish.\n")
+
+
 def build_system_prompt(user: User, gate: dict | None = None, cart: dict | None = None,
-                        past: list[dict] | None = None, offer: str | None = None, no_lookup: bool = False) -> str:
+                        past: list[dict] | None = None, offer: str | None = None, no_lookup: bool = False,
+                        latest: str | None = None) -> str:
     base = SYSTEM_PROMPT.format(
         diet=user.diet,
         allergens=", ".join(user.allergens) if user.allergens else "none",
@@ -127,4 +162,4 @@ def build_system_prompt(user: User, gate: dict | None = None, cart: dict | None 
         budget=f"₹{user.budget}" if user.budget else "none set",
     )
     return (base + _history_note(past) + _cart_note(cart) + _state_note(gate) + _payment_note(gate)
-            + _offer_note(offer, no_lookup))
+            + _offer_note(offer, no_lookup) + _language_note(latest))
