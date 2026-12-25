@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import auth, services
+from . import auth, mealtime, services
 from .db import get_db
 from .errors import ServiceError
 from .models import User
@@ -110,6 +110,12 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     user, token = auth.login(db, body.email, body.password)
     db.commit()
     return {"token": token, "profile": _profile(user)}
+
+
+@router.get("/suggestions")
+def suggestions(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Dishes that suit the time of day (India), already checked against the caller's diet and allergens."""
+    return mealtime.suggest_for_now(db, user)
 
 
 @router.get("/me")

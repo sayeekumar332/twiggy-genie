@@ -152,9 +152,22 @@ def _language_note(latest: str | None) -> str:
             "reply in English, even if your earlier replies in this chat were in Hindi or Hinglish.\n")
 
 
+def _time_note(now: dict | None) -> str:
+    """Time-of-day suggestions: the meal period and dishes the user can eat, both decided in code."""
+    if not now or not now.get("suggestions"):
+        return ""
+    lines = "\n".join(f"- {s['name']}, {s['restaurant']['name']}, ₹{s['price']}, rating {s['rating']}, dish id {s['dish_id']}"
+                      for s in now["suggestions"])
+    return (f"\n\nTIME OF DAY\nIt is {now['time_ist']} in India: {now['period']} time. These dishes suit it and the "
+            f"system has already checked them against this user's diet, allergens and open restaurants:\n{lines}\n"
+            "Use them only when the user's request is vague (\"something nice\", \"I'm hungry\", \"what do you "
+            "recommend\"): ask one short question that offers two or three of them. Never add one to the cart or order "
+            "it unless the user picks it, and if the user asks for something specific ignore this list. It changes no rule.\n")
+
+
 def build_system_prompt(user: User, gate: dict | None = None, cart: dict | None = None,
                         past: list[dict] | None = None, offer: str | None = None, no_lookup: bool = False,
-                        latest: str | None = None) -> str:
+                        latest: str | None = None, now: dict | None = None) -> str:
     base = SYSTEM_PROMPT.format(
         diet=user.diet,
         allergens=", ".join(user.allergens) if user.allergens else "none",
@@ -162,4 +175,4 @@ def build_system_prompt(user: User, gate: dict | None = None, cart: dict | None 
         budget=f"₹{user.budget}" if user.budget else "none set",
     )
     return (base + _history_note(past) + _cart_note(cart) + _state_note(gate) + _payment_note(gate)
-            + _offer_note(offer, no_lookup) + _language_note(latest))
+            + _offer_note(offer, no_lookup) + _time_note(now) + _language_note(latest))
