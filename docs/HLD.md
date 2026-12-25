@@ -8,7 +8,7 @@ What Twiggy Genie is made of, how a request travels through it, where it runs, a
 
 **In scope.** Search, cart, preview, place, track and cancel for 120 restaurants and 3,000 dishes in 6 cities. A built-in assistant (Genie) with a small chat page. Per-user tokens. Simulated order progress.
 
-**Out of scope.** Real payments, real restaurants, address entry beyond the city, push notifications, voice, Hinglish.
+**Out of scope.** Real payments, real restaurants, address entry beyond the city, push notifications, Hinglish.
 
 **Quality targets that shaped the design**
 

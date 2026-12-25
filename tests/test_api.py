@@ -124,3 +124,13 @@ def test_guardrail_errors_are_structured(client):
     r = client.post("/api/cart/items", json={"dish_id": blocked["id"]}, headers=H(t))
     assert r.status_code == 422
     assert r.json()["error"]["code"] in ("ALLERGEN", "DIET")
+
+
+def test_page_has_a_voice_button_that_only_fills_the_message_box(client):
+    html = client.get("/").text
+    assert 'id="mic"' in html
+    block = html[html.index("// Voice input"):html.index("</script>", html.index("// Voice input"))]
+    # speech is written into the input for the user to read; nothing in the voice code submits or posts
+    assert '$("msg").value' in block
+    for forbidden in ("fetch(", ".submit(", "requestSubmit", "onsubmit", "sendBtn"):
+        assert forbidden not in block

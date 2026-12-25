@@ -36,6 +36,7 @@
   .panel h3 { margin:0 0 8px; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--mute); }
   .row { display:flex; justify-content:space-between; gap:8px; padding:3px 0; } .row.total { border-top:1px solid var(--line); margin-top:6px; padding-top:8px; font-weight:600; }
   .muted { color:var(--mute); font-size:13px; } .warn { color:var(--err); font-size:13px; }
+  #mic.on { background:var(--err); color:#fff; border-color:var(--err); }
   #err { color:var(--err); font-size:13px; margin-top:8px; min-height:1em; }
   @media (max-width:800px){ #app{ grid-template-columns:1fr; height:auto; } #chat{ height:70vh; } }
 </style>
@@ -67,7 +68,8 @@
 <main id="app">
   <section id="chat">
     <div id="log"></div>
-    <form id="send"><input id="msg" placeholder="e.g. veg biryani under ₹400, not too spicy" autocomplete="off" maxlength="1000"><button id="sendBtn">Send</button></form>
+    <form id="send"><input id="msg" placeholder="e.g. veg biryani under ₹400, not too spicy" autocomplete="off" maxlength="1000"><button id="mic" class="ghost" type="button" title="Speak (Chrome, Edge, Safari)" aria-label="Speak your order" hidden>🎤</button><button id="sendBtn">Send</button></form>
+    <div id="micNote" class="muted" aria-live="polite" style="padding:0 14px 8px;min-height:1em"></div>
   </section>
   <aside id="side">
     <div class="panel"><h3>Your cart</h3><div id="cart" class="muted">Empty</div></div>
@@ -216,6 +218,29 @@ $("logout").onclick = () => { token = null; store.set("tw_token", null); store.s
 setMode("up");
 token = store.get("tw_token");
 if (token) enter().catch(() => { token = null; store.set("tw_token", null); });
+
+// Voice input: the browser's own speech recognition fills the message box. It never sends by itself,
+// so the user reads the text first; the server sees an ordinary typed message (same guardrails).
+(function () {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) return;                       // unsupported browser: the button stays hidden
+  const mic = $("mic"), note = $("micNote"); mic.hidden = false;
+  let rec = null;
+  const stop = () => { if (rec) rec.stop(); };
+  mic.onclick = () => {
+    if (rec) return stop();
+    rec = new SR(); rec.lang = "en-IN"; rec.interimResults = true; rec.maxAlternatives = 1;
+    const base = $("msg").value ? $("msg").value.trim() + " " : "";
+    mic.classList.add("on"); note.textContent = "Listening… speak your order, then check the text and press Send.";
+    rec.onresult = ev => {
+      let t = ""; for (const r of ev.results) t += r[0].transcript;
+      $("msg").value = (base + t).slice(0, 1000);
+    };
+    rec.onerror = ev => { note.textContent = ev.error === "not-allowed" ? "Microphone is blocked for this site. Allow it in the browser, or type." : "Could not hear that (" + ev.error + "). Try again or type."; };
+    rec.onend = () => { mic.classList.remove("on"); rec = null; if (note.textContent.startsWith("Listening")) note.textContent = ""; $("msg").focus(); };
+    try { rec.start(); } catch (e) { rec = null; mic.classList.remove("on"); }
+  };
+})();
 </script>
 </body>
 </html>
