@@ -119,12 +119,16 @@ def search_restaurants(
             by_restaurant[d.restaurant_id].append(d)
 
     dq = dish_query.strip().lower() if dish_query else None
+    hidden: Counter = Counter()   # dishes whose name matches dish_query but the profile blocks (issue 30)
     results = []
     for r in restaurants:
         km, travel = _travel(session, user, r)
         matches = []
         for d in by_restaurant[r.id]:
-            if g.check_dish(user.allergen_mask, user.diet, d):
+            blocked = g.check_dish(user.allergen_mask, user.diet, d)
+            if blocked:
+                if dq and dq in d.name.lower():
+                    hidden[blocked.code] += 1
                 continue
             if max_dish_price is not None and d.price > max_dish_price:
                 continue
@@ -151,7 +155,7 @@ def search_restaurants(
         results.append(view)
 
     top = heapq.nsmallest(limit, results, key=lambda v: (-v["rating"], v["eta_minutes"]))
-    return {"city": user.city, "count": len(top), "restaurants": top}
+    return {"city": user.city, "count": len(top), "restaurants": top, "hidden_for_your_profile": dict(hidden)}
 
 
 def get_menu(

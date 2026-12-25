@@ -482,3 +482,43 @@ def test_every_period_has_suggestions_for_a_common_profile(session):
     session.add(u); session.flush()
     for hour in (8, 13, 17, 20, 23):
         assert suggest_for_now(session, u, _utc_for_ist(hour))["suggestions"], hour
+
+
+# --- issue 30: a dish hidden by the profile is reported as hidden, not as missing -----------
+
+def _user(session, email, diet, allergens, city):
+    u = User(email=email, password_hash="x", diet=diet, allergens=allergens,
+             allergen_mask=g.allergen_mask(allergens), city=city, budget=500)
+    session.add(u); session.flush()
+    return u
+
+
+def test_search_reports_dishes_hidden_for_the_profile(session):
+    peanut = _user(session, "h1@example.com", "veg", ["peanut"], "Bengaluru")
+    out = svc.search_restaurants(session, peanut, dish_query="peanut chikki")
+    assert out["restaurants"] == []                                   # the dish is never offered
+    assert out["hidden_for_your_profile"].get("ALLERGEN", 0) > 0      # but the model is told it exists
+
+    meat_on_veg = _user(session, "h2@example.com", "veg", [], "Chennai")
+    out = svc.search_restaurants(session, meat_on_veg, dish_query="chicken biryani")
+    assert out["restaurants"] == [] and out["hidden_for_your_profile"].get("DIET", 0) > 0
+
+    jain = _user(session, "h3@example.com", "jain", [], "Pune")
+    assert svc.search_restaurants(session, jain, dish_query="butter chicken")["hidden_for_your_profile"]
+
+
+def test_hidden_count_is_empty_when_nothing_is_hidden_or_no_dish_query(session):
+    free = _user(session, "h4@example.com", "nonveg", [], "Bengaluru")
+    out = svc.search_restaurants(session, free, dish_query="peanut chikki")
+    assert out["restaurants"] and out["hidden_for_your_profile"] == {}
+    peanut = _user(session, "h5@example.com", "veg", ["peanut"], "Bengaluru")
+    assert svc.search_restaurants(session, peanut)["hidden_for_your_profile"] == {}      # no dish_query
+    assert svc.search_restaurants(session, peanut, dish_query="zzz nothing")["hidden_for_your_profile"] == {}
+
+
+def test_hidden_dishes_still_never_appear_in_results(session):
+    peanut = _user(session, "h6@example.com", "veg", ["peanut"], "Bengaluru")
+    out = svc.search_restaurants(session, peanut, dish_query="chikki", limit=20)
+    for r in out["restaurants"]:
+        for d in r["sample_dishes"]:
+            assert "peanut" not in (session.get(Dish, d["dish_id"]).allergens or [])

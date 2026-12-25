@@ -41,6 +41,9 @@ class SearchResult(BaseModel):
     city: str
     count: int
     restaurants: list[RestaurantBrief]
+    # only with dish_query: how many dishes matching the name are hidden for this user, by reason
+    # (ALLERGEN, DIET, JAIN). Non-empty with no results means the dish exists but cannot be served to them.
+    hidden_for_your_profile: dict[str, int] = {}
 
 
 class MenuRestaurant(BaseModel):
