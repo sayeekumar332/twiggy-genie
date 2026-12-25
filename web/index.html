@@ -229,9 +229,9 @@ if (token) enter().catch(() => { token = null; store.set("tw_token", null); });
   const stop = () => { if (rec) rec.stop(); };
   mic.onclick = () => {
     if (rec) return stop();
-    rec = new SR(); rec.lang = "en-IN"; rec.interimResults = true; rec.maxAlternatives = 1;
+    rec = new SR(); rec.lang = "en-IN"; rec.interimResults = true; rec.continuous = true; rec.maxAlternatives = 1;
     const base = $("msg").value ? $("msg").value.trim() + " " : "";
-    mic.classList.add("on"); note.textContent = "Listening… speak your order, then check the text and press Send.";
+    mic.classList.add("on"); note.textContent = "Listening… say your whole order, then click the mic again to stop. Check the text, fix it if needed, and press Send.";
     rec.onresult = ev => {
       let t = ""; for (const r of ev.results) t += r[0].transcript;
       $("msg").value = (base + t).slice(0, 1000);
