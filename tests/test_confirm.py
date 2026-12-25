@@ -213,3 +213,23 @@ def test_a_hinglish_question_that_offers_a_lookup_needs_the_tools():
     assert confirm.offer_needs_lookup("Kuch sasta dikhaun?")
     assert confirm.offer_needs_lookup("Doosra restaurant dekhun?")
     assert not confirm.offer_needs_lookup("Kya main ise cart mein daal dun?")
+
+
+@pytest.mark.parametrize("msg", ["हां", "हाँ कर दो", "हां कर दो", "ठीक है", "जी हां", "बिल्कुल", "कर दो", "जी"])
+def test_plain_devanagari_agreements_are_recognised(msg):
+    assert confirm.is_plain_yes(msg)
+
+
+@pytest.mark.parametrize("msg", ["नहीं", "हां नहीं", "रुको", "हां लेकिन सस्ता वाला", "ठीक है पर दो करो", "कर दो रद्द"])
+def test_devanagari_hedges_and_refusals_are_left_to_the_model(msg):
+    assert not confirm.is_plain_yes(msg)
+
+
+def test_devanagari_answers_to_the_agents_own_question():
+    asked = [{"role": "user", "content": "x"}, {"role": "assistant", "content": "क्या मैं लिमिट 272 कर दूँ?"}]
+    assert confirm.offered_question(asked, "हां कर दो")
+    assert confirm.offered_question(asked, "ठीक है")
+    assert confirm.offered_question(asked, "हां लेकिन सस्ता वाला") is None
+    assert confirm.offered_question(asked, "नहीं") is None
+    assert confirm.confirms_amount("हां, 3430 ठीक है", 3430)
+    assert not confirm.confirms_amount("नहीं, 3430 ज्यादा है", 3430)

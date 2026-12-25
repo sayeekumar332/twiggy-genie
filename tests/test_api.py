@@ -134,3 +134,9 @@ def test_page_has_a_voice_button_that_only_fills_the_message_box(client):
     assert '$("msg").value' in block
     for forbidden in ("fetch(", ".submit(", "requestSubmit", "onsubmit", "sendBtn"):
         assert forbidden not in block
+
+
+def test_voice_segments_are_joined_with_a_space(client):
+    html = client.get("/").text
+    block = html[html.index("// Voice input"):html.index("</script>", html.index("// Voice input"))]
+    assert 't += (t ? " " : "")' in block
