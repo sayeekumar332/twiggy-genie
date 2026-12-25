@@ -312,3 +312,58 @@ def test_past_orders_groups_repeats_and_ignores_cancelled_and_other_users(sessio
     assert len(svc.past_orders(session, other)) == 1   # only their own order
     assert svc.past_orders(session, make_user()) == []
     assert session.get(Order, first) is not None
+
+
+# --- simulated payments ----------------------------------------------------------------
+
+def place_with(session, u, method=None):
+    stocked_cart(session, u)
+    pv = svc.preview_order(session, u)
+    session.commit()
+    o = svc.place_order(session, u, pv["confirmation_id"]) if method is None else \
+        svc.place_order(session, u, pv["confirmation_id"], None, method)
+    session.commit()
+    return o
+
+
+def test_an_order_is_pay_on_delivery_unless_a_method_is_named(session, make_user):
+    o = place_with(session, make_user())
+    assert o["payment"]["method"] == "cod" and o["payment"]["status"] == "PAY_ON_DELIVERY"
+    assert o["payment"]["simulated"] is True and o["payment"]["reference"] is None
+
+
+@pytest.mark.parametrize("method", ["upi", "card"])
+def test_upi_and_card_are_simulated_as_paid_and_refunded_on_cancel(session, make_user, method):
+    u = make_user()
+    o = place_with(session, u, method)
+    assert o["payment"]["method"] == method and o["payment"]["status"] == "PAID"
+    assert o["payment"]["reference"].startswith("sim_pay_") and o["payment"]["simulated"] is True
+    assert svc.track_order(session, u, o["order_id"])["payment"]["status"] == "PAID"
+    c = svc.cancel_order(session, u, o["order_id"])
+    assert c["status"] == "CANCELLED" and c["payment"]["status"] == "REFUNDED"
+    assert c["payment"]["refund_reference"].startswith("sim_ref_")
+    assert svc.cancel_order(session, u, o["order_id"])["payment"]["status"] == "REFUNDED"  # idempotent
+
+
+def test_cancelling_a_pay_on_delivery_order_charges_nothing(session, make_user):
+    u = make_user()
+    o = place_with(session, u)
+    assert svc.cancel_order(session, u, o["order_id"])["payment"]["status"] == "NOT_CHARGED"
+
+
+def test_an_unknown_payment_method_is_refused_before_anything_is_consumed(session, make_user):
+    u = make_user()
+    stocked_cart(session, u)
+    pv = svc.preview_order(session, u)
+    session.commit()
+    assert code_of(svc.place_order, session, u, pv["confirmation_id"], None, "bitcoin") == "INVALID_PAYMENT_METHOD"
+    assert svc.place_order(session, u, pv["confirmation_id"])["payment"]["method"] == "cod"  # the id is still usable
+
+
+def test_an_order_placed_before_payments_existed_has_no_payment(session, make_user):
+    from app.models import Payment
+    u = make_user()
+    oid = place(session, u)
+    session.delete(session.get(Payment, oid))
+    session.commit()
+    assert svc.track_order(session, u, oid)["payment"] is None

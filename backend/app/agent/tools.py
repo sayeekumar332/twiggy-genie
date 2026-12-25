@@ -28,7 +28,7 @@ def _add(s, u, a): return schemas.CartView(**services.add_to_cart(
 def _cart(s, u, a): return schemas.CartView(**services.view_cart(s, u))
 def _preview(s, u, a): return schemas.OrderPreview(**services.preview_order(s, u))
 def _place(s, u, a): return schemas.OrderView(**services.place_order(
-    s, u, a["confirmation_id"], a.get("acknowledged_total")))
+    s, u, a["confirmation_id"], a.get("acknowledged_total"), a.get("payment_method", "cod")))
 def _track(s, u, a): return schemas.OrderView(**services.track_order(s, u, a["order_id"]))
 def _cancel(s, u, a): return schemas.OrderView(**services.cancel_order(s, u, a["order_id"]))
 

@@ -153,15 +153,17 @@ def build_mcp(session_factory: SessionFactory) -> FastMCP:
         description=(
             "Place the order. Requires the confirmation_id from preview_order and the user's explicit yes. "
             "Orders above 2000 rupees also need acknowledged_total equal to the previewed total, "
-            "which the user must have confirmed."
+            "which the user must have confirmed. Payment is simulated, no money moves: payment_method is cod "
+            "(pay on delivery, the default), upi or card."
         )
     )
     def place_order(
         ctx: Context,
         confirmation_id: Annotated[str, Field(description="from preview_order")],
         acknowledged_total: Annotated[Optional[int], Field(description="exact total the user re-confirmed")] = None,
+        payment_method: Annotated[Literal["cod", "upi", "card"], Field(description="simulated; cod = pay on delivery")] = "cod",
     ) -> schemas.OrderView:
-        return schemas.OrderView(**run(ctx, services.place_order, confirmation_id, acknowledged_total))
+        return schemas.OrderView(**run(ctx, services.place_order, confirmation_id, acknowledged_total, payment_method))
 
     @mcp.tool(
         description=(

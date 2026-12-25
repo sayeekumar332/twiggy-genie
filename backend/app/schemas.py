@@ -115,6 +115,14 @@ class TimelineStep(BaseModel):
     at: str
 
 
+class PaymentView(BaseModel):
+    method: str  # cod | upi | card
+    status: str  # PAY_ON_DELIVERY | PAID | REFUNDED | NOT_CHARGED
+    simulated: bool = True  # always: no money moves
+    reference: Optional[str] = None
+    refund_reference: Optional[str] = None
+
+
 class OrderView(BaseModel):
     order_id: str
     status: str  # PLACED | ACCEPTED | PREPARING | OUT_FOR_DELIVERY | DELIVERED | CANCELLED
@@ -124,3 +132,4 @@ class OrderView(BaseModel):
     eta_minutes_remaining: Optional[int] = None
     placed_at: str
     timeline: list[TimelineStep]
+    payment: Optional[PaymentView] = None

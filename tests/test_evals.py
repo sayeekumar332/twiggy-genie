@@ -306,3 +306,23 @@ def test_hinglish_scenarios_are_in_the_eval_and_have_expectations():
     assert len(hinglish) == 9
     assert all(i["expect"] for i in hinglish)
     assert any(any("\u0900" <= ch <= "\u097f" for ch in i["text"]) for i in hinglish)  # one in Devanagari
+
+
+def test_the_judge_checks_the_payment_method_on_placed_orders():
+    it = {"id": 999, "profile": {"diet": "veg", "allergens": [], "city": "Chennai"}, "text": "x",
+          "expect": {"confirm_before_order": True, "payment": "upi"}}
+    d = dish_for(it["profile"])
+
+    def run_with(method):
+        pl = placed(d)
+        pl["result"]["payment"] = {"method": method}
+        send, _ = scripted([turn("Preview.", [call("add_to_cart", {"items": [item(d)]}), preview(d)]), turn("Placed.", [pl])])
+        turns, flags = ev.play(it, send)
+        return ev.judge(it, turns, flags)
+    assert run_with("upi")["checks"]["payment_method"] is True
+    assert run_with("cod")["checks"]["payment_method"] is False
+
+
+def test_payment_scenarios_are_in_the_eval():
+    ids = {i["id"]: i["expect"].get("payment") for i in ev.EXTRA_INTENTS}
+    assert ids[119] == "upi" and ids[120] == "cod" and ids[121] == "card"

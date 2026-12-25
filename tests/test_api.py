@@ -140,3 +140,17 @@ def test_voice_segments_are_joined_with_a_space(client):
     html = client.get("/").text
     block = html[html.index("// Voice input"):html.index("</script>", html.index("// Voice input"))]
     assert 't += (t ? " " : "")' in block
+
+
+def test_payment_method_over_http_defaults_to_pay_on_delivery_and_rejects_unknown(client):
+    t = eval_token(client)
+    dish = first_open_dish(client, t)
+    client.post("/api/cart/items", json={"dish_id": dish, "quantity": 1}, headers=H(t))
+    pv = client.post("/api/orders/preview", headers=H(t)).json()
+    bad = client.post("/api/orders", json={"confirmation_id": pv["confirmation_id"], "payment_method": "bitcoin"}, headers=H(t))
+    assert bad.status_code >= 400 and bad.json()["error"]["code"] == "INVALID_PAYMENT_METHOD"
+    ok = client.post("/api/orders", json={"confirmation_id": pv["confirmation_id"], "payment_method": "upi"}, headers=H(t))
+    assert ok.status_code == 201 and ok.json()["payment"]["status"] == "PAID" and ok.json()["payment"]["simulated"] is True
+    oid = ok.json()["order_id"]
+    assert client.get(f"/api/orders/{oid}", headers=H(t)).json()["payment"]["method"] == "upi"
+    assert client.post(f"/api/orders/{oid}/cancel", headers=H(t)).json()["payment"]["status"] == "REFUNDED"

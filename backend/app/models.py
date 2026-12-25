@@ -117,6 +117,20 @@ class Order(Base):
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
 
 
+class Payment(Base):
+    """The simulated payment of one order. No money moves: `reference` is a made-up id. Kept in its own table
+    so that existing databases need no column change (create_all adds new tables, not new columns)."""
+
+    __tablename__ = "payments"
+
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    method: Mapped[str] = mapped_column(String(8))              # cod | upi | card
+    status: Mapped[str] = mapped_column(String(24))             # PAY_ON_DELIVERY | PAID | REFUNDED | NOT_CHARGED
+    amount: Mapped[int] = mapped_column(Integer)
+    reference: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+    refund_reference: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
+
+
 class ChatSession(Base):
     """One conversation with the Genie agent. `messages` is the Anthropic-format history
     (user text, assistant blocks, tool results); `gate` is the code-side order gate state."""

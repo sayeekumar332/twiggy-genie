@@ -20,7 +20,7 @@ from .confirmations import consume_confirmation, create_confirmation
 from .db import utcnow
 from .errors import ServiceError
 from .geo import haversine_km, travel_minutes
-from .models import CartItem, Dish, Order, Restaurant, User
+from .models import CartItem, Dish, Order, Payment, Restaurant, User
 from .orders import CANCELLABLE, minutes_remaining, order_status, timeline
 
 MAX_QTY_PER_ITEM = 20
@@ -337,9 +337,23 @@ _CONSUME_ERRORS = {
 }
 
 
+PAYMENT_METHODS = ("cod", "upi", "card")   # pay on delivery, UPI, card: all simulated, no money moves
+
+
+def _payment_view(payment: Optional[Payment]) -> Optional[dict]:
+    if payment is None:
+        return None  # an order placed before payments existed
+    return {"method": payment.method, "status": payment.status, "simulated": True,
+            "reference": payment.reference, "refund_reference": payment.refund_reference}
+
+
 def place_order(
-    session: Session, user: User, confirmation_id: str, acknowledged_total: Optional[int] = None
+    session: Session, user: User, confirmation_id: str, acknowledged_total: Optional[int] = None,
+    payment_method: str = "cod",
 ) -> dict:
+    if payment_method not in PAYMENT_METHODS:
+        raise ServiceError("INVALID_PAYMENT_METHOD",
+                           f"Payment method must be one of: {', '.join(PAYMENT_METHODS)} (all simulated).")
     rows = _cart_rows(session, user)
     items = [(c.dish_id, c.qty) for c, _ in rows]
     result = consume_confirmation(session, confirmation_id, user.id, items, acknowledged_total)
@@ -375,9 +389,15 @@ def place_order(
         placed_at=utcnow(),
     )
     session.add(order)
+    session.flush()  # the order row must exist before the payment row that points to it
+    paid = payment_method != "cod"
+    payment = Payment(order_id=order.id, method=payment_method, amount=conf.total,
+                      status="PAID" if paid else "PAY_ON_DELIVERY",
+                      reference="sim_pay_" + secrets.token_urlsafe(8) if paid else None)
+    session.add(payment)
     session.execute(delete(CartItem).where(CartItem.user_id == user.id))
     session.flush()
-    return _order_view(order, restaurant)
+    return _order_view(order, restaurant, payment=payment)
 
 
 # --- the user's usual orders ------------------------------------------------------------
@@ -425,7 +445,8 @@ def _get_order(session: Session, user: User, order_id: str) -> Order:
     return order
 
 
-def _order_view(order: Order, restaurant: Restaurant, now: Optional[datetime] = None) -> dict:
+def _order_view(order: Order, restaurant: Restaurant, now: Optional[datetime] = None,
+                payment: Optional[Payment] = None) -> dict:
     now = now or utcnow()
     return {
         "order_id": order.id,
@@ -436,12 +457,13 @@ def _order_view(order: Order, restaurant: Restaurant, now: Optional[datetime] = 
         "eta_minutes_remaining": minutes_remaining(order, now),
         "placed_at": order.placed_at.isoformat() + "Z",
         "timeline": timeline(order),
+        "payment": _payment_view(payment),
     }
 
 
 def track_order(session: Session, user: User, order_id: str) -> dict:
     order = _get_order(session, user, order_id)
-    return _order_view(order, session.get(Restaurant, order.restaurant_id))
+    return _order_view(order, session.get(Restaurant, order.restaurant_id), payment=session.get(Payment, order.id))
 
 
 def cancel_order(session: Session, user: User, order_id: str) -> dict:
@@ -457,5 +479,10 @@ def cancel_order(session: Session, user: User, order_id: str) -> dict:
         )
     else:
         order.cancelled_at = utcnow()
+        payment = session.get(Payment, order.id)
+        if payment is not None and payment.status == "PAID":   # simulated refund of a simulated payment
+            payment.status, payment.refund_reference = "REFUNDED", "sim_ref_" + secrets.token_urlsafe(8)
+        elif payment is not None and payment.status == "PAY_ON_DELIVERY":
+            payment.status = "NOT_CHARGED"
         session.flush()
-    return _order_view(order, session.get(Restaurant, order.restaurant_id))
+    return _order_view(order, session.get(Restaurant, order.restaurant_id), payment=session.get(Payment, order.id))
