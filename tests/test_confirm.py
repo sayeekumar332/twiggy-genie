@@ -342,6 +342,10 @@ def _a(text):
     ("Here is your preview. Reply yes to confirm.", False),     # no question mark: unchanged
     ("Pay by UPI or cash, and shall I proceed?", False),
     ("Kya main order kar doon?", False),
+    ("Should I empty the cart or keep it? It currently holds 1 x Masala Dosa (Large) from Sweet Corner 85, ₹272.", True),
+    ("Should I empty the cart or keep it?\nIt holds 1 x Masala Dosa, total ₹272.", True),
+    ("Want it spicier? Total: ₹272. Shall I place this order?", False),
+    ("Keep the ₹272 dosa or empty the cart?", True),
     ("Is that okay?", False),
     ("Does everything look right?", False),
 ])
