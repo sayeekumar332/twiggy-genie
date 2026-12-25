@@ -32,7 +32,7 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 
 ## Screenshots
 
-Real screenshots of the live app, with the tool trace open (English and Hindi orders, an honest refusal, cancel, voice input), and a caption for each, are in [`docs/screenshots/`](docs/screenshots/README.md). Two of them show bugs that were fixed afterwards, and say so.
+Real screenshots of the live app, with the tool trace open (English and Hindi orders, an honest refusal, cancel, voice input, a UPI order with refund), and a caption for each, are in [`docs/screenshots/`](docs/screenshots/README.md). Two of them show bugs that were fixed afterwards, and say so.
 
 ## Eval results
 
