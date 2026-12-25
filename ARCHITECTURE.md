@@ -40,6 +40,8 @@ REST (`/api/...`) is a third door onto the same `services.py`. Nothing in the th
 | `cart_items` | one cart per user, key (user, dish); `restaurant_id` denormalised so "one restaurant per cart" is one lookup |
 | `confirmations` | `cnf_` id, user, restaurant, cart hash, total, `used`, `expires_at` |
 | `orders` | items, total, prep and travel minutes, `confirmation_id` **unique** (one confirmation, at most one order), `cancelled_at` |
+| `payments` | one simulated payment per order: method (cod, upi, card), status, made-up reference; no money moves; a cancel marks it REFUNDED or NOT_CHARGED |
+| `reviews` | one per delivered order: rating 1 to 5 and a short comment; only the REST API and the page see the text, never the model or the MCP tools |
 | `chat_sessions` | Anthropic-format history and the gate state, per conversation |
 | `chat_usage` | chat turns per user per day (cost cap) |
 
@@ -56,7 +58,10 @@ Live tracking (G3) keeps that rule. `GET /api/orders/{id}/stream` is a loop per 
 | One restaurant per cart | `add_to_cart` | the model is told what the cart holds, but the service is the authority |
 | `place_order` needs a valid confirmation id | `confirmations.py`: one atomic `UPDATE ... WHERE` | the id is 128 random bits, bound to user and cart hash, expires in 300 s, single use. Another user's id is reported as NOT_FOUND |
 | Orders above ₹2,000 | the same consume step requires `acknowledged_total` equal to the total | a second, exact acknowledgement |
-| Prompt injection | restaurant descriptions never leave the backend | the model cannot be told what it never sees |
+| Prompt injection | restaurant descriptions never leave the backend; review text never reaches the model or the MCP tools | the model cannot be told what it never sees |
+| Payment method | `confirm.payment_from_text` and `loop._with_payment` | the method is read from the user's own words and forced on `place_order`; the model's value is ignored. Always simulated |
+| Time-of-day suggestions | `mealtime.suggest_for_now` | the meal period and the dishes are chosen in code, through the same allergen and diet check as every result; the prompt only receives the list and may not order from it unasked |
+| Reply language | `prompt.reply_language` | decided in code from the user's latest message and added to that turn's prompt, so the model does not copy its own earlier replies (issue 29) |
 | Order gate in the agent | `loop.py` | `place_order` is refused unless the user has written a message since the last `preview_order` (two for high-value). Add and place reset it. At most 10 model calls per turn |
 
 **Why the confirmation id is in code.** If safety lived in the prompt, one persuasive restaurant description or one confused turn could place an order. In code, the worst a model can do is fail to place one.

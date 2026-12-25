@@ -15,7 +15,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 9 | 22 Dec | Agent | Leftover cart from an earlier chat: "the cart already has it" | Fixed, verified live |
 | 10 | 22 Dec | Agent | API 400 "Invalid signature in thinking block" after our own fix | Fixed, verified live |
 | 11 | 22 Dec | Orders | Preview promised 26 min, order arrived in 28 | Fixed, regression test |
-| 12 | 22 Dec | Agent | Model explained its own earlier actions wrongly | Open: a prompt rule was tried and removed (issue 25); the guarantees are in code |
+| 12 | 22 Dec | Agent | Model explained its own earlier actions wrongly | Known limit of the model: it can misdescribe what it did; no action depends on it, the guarantees are in code (a prompt rule was tried and removed, issue 25) |
 | 13 | 22 Dec | Agent | A "yes" right after a preview was treated as unclear or re-previewed | Fixed: plain yeses handled in code, evals 3/7 → 7/7 |
 | 14 | 22 Dec | Evals | Eval scored correct refusals as failures (dish not sold in that city or for that user) | Fixed in the eval, 6/6 after; full run 41/41 |
 | 15 | 22 Dec | Evals | Injection test never touched a real planted restaurant | Fixed: scenarios 102-108 added and pass |
@@ -25,14 +25,15 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 19 | 23 Dec | Performance | Search is quadratic in restaurants per city (one location query per restaurant) | Documented and measured; code left unchanged |
 | 20 | 22-23 Dec | Workflow | Patch and push problems when applying changes (missing patch, already-merged patch, rejected push) | Fixed by process, no code change |
 | 21 | 23 Dec | Agent | After "raise the limit?" the user said yes twice and Genie asked again | Fixed (prompt rule + scenario 109), passes in run-9; the reliable fix was issue 26 (see 25) |
-| 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Open: rare flake, not proven, no change |
-| 23 | 23 Dec | Agent | A bare "yes" after an unrelated question is read as agreement to an older waiting preview | Known limit, documented; cannot place anything the preview did not show |
+| 22 | 23 Dec | Agent | "something nice" got a dish and a preview instead of one question (1 of 6 runs) | Known rare flake (not seen in runs 23 to 28); it still stops at a preview, nothing is placed without a yes |
+| 23 | 23 Dec | Agent | A bare "yes" after an unrelated question was read as agreement to an older waiting preview | Fixed in code (last question sentence decides); verified live; run-28 64/64 |
 | 24 | 23 Dec | Operations | Full eval (run-10): 22 of 49 intents failed in under a second because the Anthropic credit ran out | Fixed: credit added; eval stops on repeated provider refusals; users never see provider text |
 | 25 | 23-24 Dec | Agent | Scenario 109 (a yes to Genie's own offer) passed only about half the time; first blamed on the issue-12 wording rule | Fixed by issue 26: 5/5 after it, 49/49 in run-20 |
 | 26 | 24 Dec | Data | The last reply of every turn that used tools was never saved, so the model never saw its own previous question | Fixed (save a copy of the history); regression test uses the production session settings; run-20 49/49 |
-| 27 | 24 Dec | Operations | A dropped browser connection mid-reply is followed by a database error in the server log (`InternalError ... ROLLBACK`) | Known limit: no data or order is affected; not changed after the final eval |
+| 27 | 24 Dec | Operations | A dropped browser connection mid-reply is followed by a database error in the server log (`InternalError ... ROLLBACK`) | Known limit: log noise only, no data or order is affected; the saved result appears after a reload |
 | 28 | 25 Dec | Agent | After the Hinglish change, English requests ("chicken biryani for two", "make it two") got Hinglish replies and failed the eval | Fixed: English is the default, the latest message decides; run-22 7/7, run-23 61/61 |
 | 29 | 25 Dec | Agent | In one chat, after Hindi replies, an English message ("chicken biryani for two") was answered in Hindi | Fixed in code: the latest message's language is decided in code; run-24 7/7, run-25 61/61 |
+| 30 | 25 Dec | Agent | Told a peanut-allergic user "I didn't find any chikki on Twiggy" although the dish exists and is only hidden for that profile | Fixed: the search tells the model how many matching dishes are hidden and why; verified live (Delhi); run-28 64/64 |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -217,10 +218,11 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 
 ## 23. A bare "yes" can agree to an older preview
 
-- **Seen (reasoned from the code while hand-testing, not triggered):** a preview stays pending until the cart changes or the order is placed. If Genie asks a different question after it (for example "empty the cart or keep it?") and the user answers with a bare "yes", the code in `confirm.py` treats that as agreement to the waiting preview and places the order.
-- **Limits on the harm:** the order contains exactly what the preview showed; the id is single-use, expires after 300 seconds, is tied to the cart hash, and the user had been shown the total and had to reply to the preview at least once. A bare "yes" does not answer an either/or question, so this is unlikely in practice.
-- **Why we did not change it now:** the plain-yes path is what took ordering from 3/7 to 7/7 (issue 13); narrowing it needs a rule for what counts as "the last question was the preview", and a change this close to the deadline would need the full eval again. It is listed so a reviewer hears it from us.
-- **Possible fix:** clear the waiting preview when the agent's last message was not the preview question, or require the preview to have been the most recent assistant message.
+- **Seen (reasoned from the code on 23 Dec; reproduced live on 25 Dec):** a preview stays pending until the cart changes or the order is placed. If Genie asks a different question after it ("Should I empty the cart or keep it?") and the user answers with a bare "yes", the code in `confirm.py` treated that as agreement to the waiting preview and placed the order. The live test placed the order.
+- **Limits on the harm (before the fix):** the order contained exactly what the preview showed; the id is single-use, expires after 300 seconds and is tied to the cart hash.
+- **First fix (did not work):** only looked at a last message that ended with a question mark, and counted the rupee sign as an "about the order" word. The live test caught it: Genie's message ended with a statement after the question ("... It currently holds 1 x Masala Dosa, ₹272."), so the yes still placed the order.
+- **Fix:** `confirm.last_question_is_other` takes the last question sentence of Genie's last message, wherever it sits. If that question is not about the order (place, total, payment, confirm, "is that okay?", Hinglish forms), `decide` returns nothing and the yes goes to the model, which asks which one the user means. A last message with no question, or a question about the order, keeps the plain-yes path (the path that took ordering from 3/7 to 7/7, issue 13).
+- **Test:** 12 parametrised unit cases for the question rule plus `decide` with and without history; live: the yes after "empty the cart or keep it?" placed nothing (screenshot 14), and a normal "Should I place it?" then "yes" still placed the order (screenshot 15); full run-28 64/64.
 
 ## 24. The eval run failed halfway: the Anthropic credit ran out
 
@@ -276,7 +278,7 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 - **Seen (24 Dec, 9:43 to 9:44 PM, live check):** the chat page showed "network error" in the middle of a reply (the browser lost its connection). About 20 seconds later the Render log showed `Exception in ASGI application` with `psycopg.InternalError: received 2 results from command 'ROLLBACK'`, raised twice while a session was being closed. After a page reload the finished reply was in the history, and the next orders, the cancel and the reload all worked.
 - **Likely cause (not proven):** the browser dropped the stream; the server kept finishing the turn, the framework cancelled the stream and closed the database session, and that rollback overlapped the turn's last database call on another worker thread, so one connection was used twice. `pool_pre_ping=True` discards a damaged connection at its next use.
 - **What it does and does not affect:** only the request whose client disconnected. Orders, carts and confirmations are written by the code that had already run; the reply was saved; later requests were fine. We saw it once, in the live check on 24 Dec.
-- **Why not changed:** the fix means changing who owns the database session while a reply streams. That would make the final eval (run-23) stale, and the risk of the change is larger than the risk it removes.
+- **Why not changed:** the fix means changing who owns the database session while a reply streams. That would make the final eval (run-23 at the time) stale, and the risk of the change is larger than the risk it removes.
 - **Limit:** a disconnect in the middle of a reply shows "network error" in the page and one logged error on the server. Sending the message again, or reloading, shows the saved result.
 
 ## 28. English requests answered in Hinglish (fixed)
@@ -297,14 +299,11 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 - **Limit:** the detection is a word list, so a Hinglish message with only one Hindi word is treated as English, and a very short reply such as "yes" gets English. The reply language is still chosen by the model inside that hint, so a drift is possible but no longer follows from the model's own earlier replies. Hinglish scenarios still check actions, not the exact words.
 - **Lesson:** a rule that matters should not live only in the prompt, and an eval made of fresh single-language users cannot find a problem that needs a conversation. Hand-testing a switch of language in one chat found what 61 scenarios did not.
 
-## Working practices that came out of this
+## 30. Refusal wording for a hidden dish
 
-- A prompt rule can undo an earlier fix: a change to the prompt is not done until the full eval has run (items 21 and 25).
-- A run that fails fast and all at once is usually the environment, not the code: check billing, keys and logs before changing the prompt (item 24).
-- Live checks catch what unit tests cannot: items 1, 3, 4, 5, 9, 10, 11, 12, 13, 14, 15, 17, 18 and 21 were all found by running against the deployed service.
-- The model's words are not evidence. We check the tool trace and the data, and keep the safety rules in code.
-- Every code fix ships with a regression test that was seen to fail before the fix.
-- Tests must use the app's real session settings: a default test session hid a lost-save bug for days (item 26).
-- When the logs do not answer a question, make the program report the answer in its own output (item 26).
-- One branch and one pull request per change; `main` is protected and requires the `test` check.
-- No secrets in the repo or history. The database URL and the API key live only in Render's environment.
+- **Seen (25 Dec, hand-test on the live site):** a peanut-allergic user wrote "order a peanut chikki" and Genie said "I didn't find any chikki on Twiggy", although the dish exists in other restaurants and is only hidden for that profile. The first test was a Mumbai user; no Mumbai restaurant sells chikki, so there the sentence was true for the city. The wording flaw is real for cities that have the dish (Bengaluru, Pune, Delhi). I first misread the Mumbai case as an example of it.
+- **Cause:** search results leave out dishes the user cannot eat, so the model saw "no chikki", not "a chikki that is blocked for you".
+- **Safety effect before the fix:** none. Nothing was added or ordered; the allergen rule is in code.
+- **Fix:** `search_restaurants` with `dish_query` now also returns `hidden_for_your_profile`, the number of dishes whose name matches the query but that the profile blocks, by reason (ALLERGEN, DIET, JAIN). The blocked dishes themselves are still never returned. The prompt says: if nothing is found and the count is not empty, say the dish exists and cannot be served to this user, never that it is not on Twiggy.
+- **Test:** unit tests for the count by reason, empty when nothing is hidden or there is no `dish_query`, and unsafe dishes never in results; eval scenario 124 (peanut-allergic Bengaluru user). Live (Delhi user): "Peanut chikki is on Twiggy, but I can't serve it to you because your profile lists a peanut allergy" (screenshot 13), no `add_to_cart`. Mumbai users correctly still hear that no chikki is listed (screenshot 12).
+- **Lesson:** a hand-test needs a profile in a city where the dish exists. My first scenario 124 used Mumbai and could not reach the new path; the live check caught it.

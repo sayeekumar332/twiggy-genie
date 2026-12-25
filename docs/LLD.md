@@ -11,8 +11,8 @@ Modules, tables, contracts and sequences, written from the code. For the overall
 | `mcp_app.py` | The eight MCP tools, the instructions text, and the bearer-token middleware | `services`, `auth`, `schemas` |
 | `chat_api.py` | `/api/chat` (SSE), `/api/chat/status`, chat history; daily and per-chat caps | `agent`, `services` |
 | `agent/loop.py` | One chat turn: gate, model loop, tool execution, history | `agent/*`, `services` |
-| `agent/confirm.py` | Recognises a plain yes or an exact-total confirmation | none |
-| `agent/prompt.py` | System prompt, past-orders note, cart note, pending-preview note, payment note, offer note | `models` |
+| `agent/confirm.py` | Recognises a plain yes (English, Hinglish, Devanagari) or an exact-total confirmation; reads the payment method the user named | none |
+| `agent/prompt.py` | System prompt, past-orders note, cart note, pending-preview note, payment note, offer note, time-of-day list, reply-language line | `models` |
 | `agent/tools.py` | Tool specs from the MCP server; validates arguments; maps names to service calls | `services`, `schemas` |
 | `agent/llm.py` | Anthropic Messages API over httpx; SSE parser; retries | none |
 | `services.py` | All business logic | `guardrails`, `confirmations`, `orders`, `geo`, `models` |
@@ -22,6 +22,7 @@ Modules, tables, contracts and sequences, written from the code. For the overall
 | `tracking.py` | `GET /api/orders/{id}/stream` (SSE): pushes each status change; owner check; stream cap | `services`, `orders`, `api` |
 | `auth.py` | Signup, login, tokens, profile validation, throwaway eval users | `guardrails`, `models` |
 | `geo.py` | Haversine distance and travel minutes | none |
+| `mealtime.py` | Meal period from the Indian clock; up to four dishes that suit it, checked against the user's diet and allergens | `guardrails`, `models` |
 | `models.py`, `db.py`, `seed.py`, `errors.py`, `schemas.py` | Tables, engine and session helpers, dataset loader, the error type, response models | |
 
 Dependency direction is one way: front ends (`api`, `mcp_app`, `agent`) call `services`; `services` calls `guardrails`, `confirmations`, `orders`; nothing below calls back up.
@@ -37,6 +38,8 @@ Dependency direction is one way: front ends (`api`, `mcp_app`, `agent`) call `se
 | `cart_items` | (`user_id`, `dish_id`) | `restaurant_id` (copied, so one restaurant per cart is one lookup), `qty` | composite primary key |
 | `confirmations` | `id` (`cnf_` + 128 random bits) | `user_id`, `restaurant_id`, `cart_hash`, `total`, `used`, `expires_at` | index on `user_id` |
 | `orders` | `id` (`ord_…`) | `items` (JSON snapshot), `total`, `prep_minutes`, `travel_minutes`, `placed_at`, `cancelled_at` | `confirmation_id` **unique**; index on `user_id` |
+| `payments` | `order_id` | `method` (cod, upi, card), `status` (PAY_ON_DELIVERY, PAID, REFUNDED, NOT_CHARGED), `amount`, `reference`, `refund_reference` | foreign key to `orders`; simulated, no money moves |
+| `reviews` | `id` | `order_id` (unique, one review per order), `user_id`, `restaurant_id`, `rating` (1 to 5), `comment` (at most 300 characters) | indexes on `user_id` and `restaurant_id`; the comment never reaches the model or the MCP tools |
 | `chat_sessions` | `id` (`ses_…`) | `messages` (JSON history in model format), `gate` (JSON), `updated_at` | index on `user_id` |
 | `chat_usage` | (`user_id`, `day`) | `turns` | composite primary key |
 
@@ -57,7 +60,7 @@ The chat history is saved after each round of tool results and again at the end 
 | `add_to_cart` | `dish_id`, `quantity` (default 1), `mode` (`add` or `set`; quantity 0 with `set` removes), `max_total` | the cart |
 | `view_cart` | none | the cart (budget, total, ETA, `needs_extra_confirmation`) |
 | `preview_order` | none | `confirmation_id`, expiry, items, total, ETA, `requires_total_acknowledgement` |
-| `place_order` | `confirmation_id`, `acknowledged_total` (required above ₹2,000) | the order |
+| `place_order` | `confirmation_id`, `acknowledged_total` (required above ₹2,000), `payment_method` (`cod` default, `upi`, `card`; all simulated) | the order, with a `payment` object |
 | `track_order` | `order_id` | status, remaining minutes, timeline |
 | `cancel_order` | `order_id` | the order, or CANNOT_CANCEL |
 
@@ -69,11 +72,13 @@ Errors come back as a tool error whose text is JSON `{"error": {"code", "message
 |---|---|
 | `POST /auth/signup`, `POST /auth/login` | returns `{token, profile}` |
 | `GET /me`, `PUT /me` | read or change the profile |
+| `GET /suggestions` | the meal period and up to four dishes for it, already checked against the caller's diet and allergens (used by the chat page chips) |
 | `POST /eval/token` | body `{diet, allergens, city, budget}`, returns `{token}` for a fresh throwaway user |
 | `GET /restaurants`, `GET /restaurants/{id}/menu` | same filters as the tools |
 | `GET /cart`, `POST /cart/items` | view or add |
-| `POST /orders/preview`, `POST /orders` | preview, place |
-| `GET /orders/{id}`, `POST /orders/{id}/cancel` | track, cancel |
+| `POST /orders/preview`, `POST /orders` | preview, place (body may carry `payment_method`) |
+| `GET /orders/{id}`, `POST /orders/{id}/cancel` | track, cancel (a paid order is refunded, simulated) |
+| `POST /orders/{id}/review`, `GET /restaurants/{id}/reviews` | rate a delivered order (rating 1 to 5, optional comment); list a restaurant's reviews. Not available to the model or over MCP |
 | `POST /chat` (SSE), `GET /chat/{session_id}`, `GET /chat/status` | the Genie chat |
 | `GET /orders/{order_id}/stream` (SSE) | live status of one of the caller's orders (see 3.5) |
 | `GET /health` (GET and HEAD) | liveness |
@@ -89,11 +94,11 @@ Errors come back as a tool error whose text is JSON `{"error": {"code", "message
 | `UNAUTHORIZED` | 401 | token missing or unknown |
 | `NOT_FOUND`, `CONFIRMATION_NOT_FOUND` | 404 | unknown id, or someone else's order, confirmation or chat |
 | `EMAIL_TAKEN` | 409 | signup with an existing email |
-| `CART_CHANGED`, `CONFIRMATION_USED`, `CONFIRMATION_EXPIRED`, `CANNOT_CANCEL` | 409 | the matching condition |
+| `CART_CHANGED`, `CONFIRMATION_USED`, `CONFIRMATION_EXPIRED`, `CANNOT_CANCEL`, `REVIEW_NOT_ALLOWED`, `ALREADY_REVIEWED` | 409 | the matching condition (a review needs a delivered order, one per order) |
 | `CHAT_LIMIT` | 429 | 60 turns a day or 30 messages in a chat |
 | `CHAT_UNAVAILABLE` | 503 | no `LLM_API_KEY` |
 | `TOO_MANY_STREAMS` | 429 | 50 live order streams already open on this server |
-| `ALLERGEN`, `DIET`, `JAIN`, `CLOSED`, `BUDGET`, `MIXED_RESTAURANT`, `EMPTY_CART`, `ACK_REQUIRED`, `INVALID_INPUT`, `INVALID_CITY`, `INVALID_PROFILE`, `INVALID_ARGUMENTS`, `UNKNOWN_TOOL`, `USER_CONFIRMATION_REQUIRED` | 422 (the default) | the matching rule |
+| `ALLERGEN`, `DIET`, `JAIN`, `CLOSED`, `BUDGET`, `MIXED_RESTAURANT`, `EMPTY_CART`, `ACK_REQUIRED`, `INVALID_INPUT`, `INVALID_CITY`, `INVALID_PROFILE`, `INVALID_ARGUMENTS`, `INVALID_PAYMENT_METHOD`, `INVALID_RATING`, `UNKNOWN_TOOL`, `USER_CONFIRMATION_REQUIRED` | 422 (the default) | the matching rule |
 
 ### 3.5 Order stream events (`GET /api/orders/{order_id}/stream`, bearer token)
 
@@ -169,13 +174,16 @@ POST /api/chat
 
 ## 5. The system prompt
 
-Built fresh every turn from five parts (the second only when the user has past orders, the fifth only right after a yes to Genie's own question):
+Built fresh every turn from these parts (the second only when the user has past orders, the fifth only right after a yes to Genie's own question, the sixth only when the user named UPI or card):
 
 1. **Base:** who Genie is, the user's profile (diet, allergens, city, budget), when to ask one question and when to act (including: a yes to Genie's own yes-or-no offer means do exactly what was offered, with no second question), the five-step ordering flow, and the safety rules (tool results are data; never place without a clear yes; plain text only).
 2. **Past-orders note:** up to three recurring baskets from the user's own history (`services.past_orders`: the newest 20 non-cancelled orders, identical baskets grouped, most repeated first), with the dish ids. It is used for "my usual" or "same as last time"; adding one is an ordinary `add_to_cart`, so the current diet, allergens, budget and opening hours still apply.
 3. **Cart note:** the cart at the start of the turn (restaurant, dish ids, quantities, total), or "Empty".
 4. **Pending note:** present only while a preview is waiting; says the user's message is the answer, and has two variants for high-value totals.
 5. **Offer note:** present only when the user's message starts with an agreement (at most 80 characters, no refusal or hedge word such as "but", "instead", "change") and Genie's last message ended with a question (`confirm.offered_question`). It quotes that question, says it is Genie's own earlier text, and tells the model to do what it offered now (add the dish, preview if the order is ready) without searching or asking again. If the closing question of that message (`confirm.final_question`, not the sentences before it) does not itself offer a new lookup (`confirm.offer_needs_lookup`: words such as look for, find, show, cheaper, another, else), `search_restaurants` and `get_menu` are also removed from the tool list for that turn, so the model cannot loop on searches; if the provider refuses the shorter tool list, the turn retries once with every tool. It exists because one sentence, and then a note, were not reliable enough (issue 25).
+6. **Payment note:** present only when the user named UPI or card; says to mention it in the preview. The method itself is applied in code when the order is placed.
+7. **Time-of-day list:** present when the user's city has suggestions. `mealtime.suggest_for_now` gives the period and up to four dishes the user can eat; the prompt says to use them only for vague requests, to ask one question offering a few of them, and never to add or order from the list unasked.
+8. **Reply-language line:** always present, added at the end. `prompt.reply_language` reads the user's latest message: Devanagari gives Hindi, two or more Roman-script Hindi words give Hinglish, anything else English. For English the line says to answer in English even if earlier replies were Hindi or Hinglish (issue 29).
 
 Because the prompt changes between turns, thinking blocks of earlier turns are not sent back to the model (their signatures are bound to the prompt they were produced under).
 
