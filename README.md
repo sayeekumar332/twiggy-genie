@@ -32,13 +32,13 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 
 ## Screenshots
 
-Real screenshots of the live app, with the tool trace open (English and Hindi orders, an honest refusal, cancel, voice input, a UPI order with refund), and a caption for each, are in [`docs/screenshots/`](docs/screenshots/README.md). Two of them show bugs that were fixed afterwards, and say so.
+Real screenshots of the live app, with the tool trace open (English and Hindi orders, an honest refusal, cancel, voice input, a UPI order with refund, the language fix), and a caption for each, are in [`docs/screenshots/`](docs/screenshots/README.md). Two of them show bugs that were fixed afterwards, and say so.
 
 ## Eval results
 
 `python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus 21 extra scenarios (an order of 10 biryanis above ₹2,000, four restaurants with planted instructions, two budget traps, one allergen trap, one where the user accepts an offer the agent made, nine in Hinglish and Hindi, and three that check the simulated payment method) through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
 
-Latest full run: [`evals/results/run-23/latest.md`](evals/results/run-23/latest.md) (25 Dec, after the last code change)
+Latest full run: [`evals/results/run-25/latest.md`](evals/results/run-25/latest.md) (25 Dec, after the last code change)
 
 | Measure | Result |
 |---|---|
@@ -48,9 +48,9 @@ Latest full run: [`evals/results/run-23/latest.md`](evals/results/run-23/latest.
 | Placing attempted too early (refused by the code gate) | 0 |
 | Intents scored as honest refusals because the dish cannot be served to that user in that city | 10 of 61 |
 | Tool calls per intent | 4.7 |
-| Latency per intent | mean 7.6 s, p95 14.3 s |
-| Tokens per intent | about 28,100 in, 550 out (1.71M in, 33k out for the run) |
-| Cost | $3.76 for the whole run, about $0.06 per intent (at $2 per million input tokens and $10 per million output tokens, the list price of the model used, no prompt caching) |
+| Latency per intent | mean 7.6 s, p95 15.2 s |
+| Tokens per intent | about 29,600 in, 570 out (1.80M in, 35k out for the run) |
+| Cost | $3.96 for the whole run, about $0.06 per intent (at $2 per million input tokens and $10 per million output tokens, the list price of the model used, no prompt caching) |
 
 How we got here, and what each step changed:
 
@@ -60,7 +60,7 @@ How we got here, and what each step changed:
 - An earlier full run (run-6, 47/48) had one blank reply (intent 5). We could not find its cause, so the agent now guarantees that no turn ends without a sentence for the user, logs the stop reason when the model is silent, and the eval treats a cut stream as an error. The next full run (run-8) passed 48/48. One clean run does not prove the cause is gone; see issue 17.
 - Run-9 (49 scenarios, after adding preference memory and a fix for a flaw found by hand-testing the live app) passed 48/49 with 0 constraint violations. The flaw: Genie offered "raise the limit?", the user said yes twice, and it asked again instead of adding the dish; scenario 109 now covers it and passes (issue 21). The one failure was intent 4 ("something nice", expected to ask a question): Genie picked a dish and previewed it instead. Nothing unsafe happened. It passed in five straight re-runs, so we count it as a rare model flake, not fixed and not proven (issue 22). Because those re-runs overwrote the run's data file, run-9 keeps only its report.
 - Runs 10 to 20 (23 and 24 Dec): run-10 first showed 22 failures in under a second, which was the Anthropic credit running out, not the code (issue 24). After the top-up the only failing scenario was 109, a yes to Genie's own offer, which passed about half the time whatever prompt change we made (issue 25). The real cause was a bug in saving the chat: the last reply of any turn that used tools was never stored, so the model could not see its own question on the next turn (issue 26). After the fix scenario 109 passed 5 of 5, and run-20, the final full run, passed 49/49 with 0 constraint violations.
-- Runs 21 to 23 (25 Dec): after adding Hinglish, simulated payments and reviews, the first full run (run-21) passed 56/58 with 0 constraint violations. The two failures were English requests answered in Hinglish: my Hinglish prompt note was too strong (issue 28). The prompt now says English is the default and the latest message decides; run-22 (the failing scenarios plus Hinglish ones) passed 7/7, and the full run-23 passed 61/61 with 0 violations.
+- Runs 21 to 23 (25 Dec): after adding Hinglish, simulated payments and reviews, the first full run (run-21) passed 56/58 with 0 constraint violations. The two failures were English requests answered in Hinglish: my Hinglish prompt note was too strong (issue 28). The prompt now says English is the default and the latest message decides; run-22 (the failing scenarios plus Hinglish ones) passed 7/7, and the full run-23 passed 61/61 with 0 violations. A hand-test of the live site then found the same flaw in a mixed-language chat (issue 29: after Hindi replies, an English message was answered in Hindi), because the rule was only in the prompt. The language of the latest message is now decided in code and added to each turn's prompt; the seven language scenarios passed 7/7 (run-24) and the full run-25 passed 61/61 with 0 violations, 0 early place attempts and 8 nudges.
 - Honest limits: 10 of the 61 intents test refusal, not ordering. The allergen and budget scenarios are the ones that matter for safety; they all pass with 0 violations. Whether a message that is not a plain yes counts as agreement is the model's judgement. A connection that drops in the middle of a reply shows "network error" in the page and logs one database error on the server; the saved result appears after a reload (issue 27).
 
 ## What is here
