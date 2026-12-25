@@ -17,6 +17,8 @@ class ServiceError(Exception):
         "CONFIRMATION_USED": 409,
         "CONFIRMATION_EXPIRED": 409,
         "CANNOT_CANCEL": 409,
+        "REVIEW_NOT_ALLOWED": 409,
+        "ALREADY_REVIEWED": 409,
         "CHAT_LIMIT": 429,
         "CHAT_UNAVAILABLE": 503,
         "TOO_MANY_STREAMS": 429,

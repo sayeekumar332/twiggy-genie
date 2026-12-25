@@ -76,6 +76,11 @@ class CartAddIn(BaseModel):
     max_total: Optional[int] = Field(default=None, gt=0)
 
 
+class ReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    comment: str = Field(default="", max_length=300)
+
+
 class PlaceIn(BaseModel):
     confirmation_id: str
     acknowledged_total: Optional[int] = None
@@ -212,3 +217,16 @@ def order_cancel(order_id: str, user: User = Depends(current_user), db: Session 
     result = services.cancel_order(db, user, order_id)
     db.commit()
     return result
+
+
+@router.post("/orders/{order_id}/review", status_code=201)
+def order_review(order_id: str, body: ReviewIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    result = services.review_order(db, user, order_id, body.rating, body.comment)
+    db.commit()
+    return result
+
+
+@router.get("/restaurants/{restaurant_id}/reviews")
+def restaurant_reviews(restaurant_id: str, limit: int = 20, user: User = Depends(current_user),
+                       db: Session = Depends(get_db)):
+    return services.restaurant_reviews(db, restaurant_id, limit)

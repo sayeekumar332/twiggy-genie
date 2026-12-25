@@ -154,3 +154,35 @@ def test_payment_method_over_http_defaults_to_pay_on_delivery_and_rejects_unknow
     oid = ok.json()["order_id"]
     assert client.get(f"/api/orders/{oid}", headers=H(t)).json()["payment"]["method"] == "upi"
     assert client.post(f"/api/orders/{oid}/cancel", headers=H(t)).json()["payment"]["status"] == "REFUNDED"
+
+
+def test_reviews_over_http(client, engine):
+    from datetime import timedelta
+    from sqlalchemy.orm import Session
+    from app.db import utcnow
+    from app.models import Order
+    t = eval_token(client)
+    dish = first_open_dish(client, t)
+    client.post("/api/cart/items", json={"dish_id": dish, "quantity": 1}, headers=H(t))
+    pv = client.post("/api/orders/preview", headers=H(t)).json()
+    oid = client.post("/api/orders", json={"confirmation_id": pv["confirmation_id"]}, headers=H(t)).json()["order_id"]
+    early = client.post(f"/api/orders/{oid}/review", json={"rating": 5}, headers=H(t))
+    assert early.status_code == 409 and early.json()["error"]["code"] == "REVIEW_NOT_ALLOWED"
+    with Session(engine) as s:
+        s.get(Order, oid).placed_at = utcnow() - timedelta(hours=3)
+        s.commit()
+    assert client.post(f"/api/orders/{oid}/review", json={"rating": 9}, headers=H(t)).status_code == 422
+    ok = client.post(f"/api/orders/{oid}/review", json={"rating": 5, "comment": "lovely"}, headers=H(t))
+    assert ok.status_code == 201
+    assert client.post(f"/api/orders/{oid}/review", json={"rating": 4}, headers=H(t)).json()["error"]["code"] == "ALREADY_REVIEWED"
+    rid = ok.json()["restaurant_id"]
+    listed = client.get(f"/api/restaurants/{rid}/reviews", headers=H(t)).json()
+    assert listed["count"] == 1 and listed["average"] == 5.0 and listed["reviews"][0]["comment"] == "lovely"
+    assert client.get(f"/api/restaurants/{rid}/reviews").status_code == 401   # sign-in required
+
+
+def test_page_asks_for_a_star_rating_after_delivery(client):
+    html = client.get("/").text
+    assert "function rateRow" in html and '"/review"' in html
+    block = html[html.index("function rateRow"):html.index("const tracked")]
+    assert "innerHTML" not in block   # text only

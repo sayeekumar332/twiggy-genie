@@ -131,6 +131,21 @@ class Payment(Base):
     refund_reference: Mapped[Optional[str]] = mapped_column(String(40), nullable=True)
 
 
+class Review(Base):
+    """A user's review of one delivered order (one per order). The comment is free text written by a user, so it is
+    never given to the model or the MCP tools: only the REST API and the page show it (see services.review_order)."""
+
+    __tablename__ = "reviews"
+
+    id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), unique=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    restaurant_id: Mapped[str] = mapped_column(ForeignKey("restaurants.id"), index=True)
+    rating: Mapped[int] = mapped_column(Integer)                 # 1 to 5
+    comment: Mapped[str] = mapped_column(String(300), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
 class ChatSession(Base):
     """One conversation with the Genie agent. `messages` is the Anthropic-format history
     (user text, assistant blocks, tool results); `gate` is the code-side order gate state."""
