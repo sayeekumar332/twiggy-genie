@@ -574,3 +574,9 @@ def test_the_final_reply_of_a_turn_with_tool_calls_is_saved_with_the_production_
     with Session(engine) as fresh:
         stored = fresh.get(ChatSession, "ses_prod").messages
     assert stored[-1]["role"] == "assistant" and stored[-1]["content"][-1]["text"] == q
+
+
+def test_the_system_prompt_tells_the_model_about_hinglish_and_keeps_the_rules(session):
+    from app.agent.prompt import SYSTEM_PROMPT
+    assert "Hinglish" in SYSTEM_PROMPT and "ke andar" in SYSTEM_PROMPT
+    assert "nothing is ordered without a clear yes" in SYSTEM_PROMPT

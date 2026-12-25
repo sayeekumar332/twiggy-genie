@@ -299,3 +299,10 @@ def test_provider_refusal_is_recognised_so_the_run_can_stop():
     assert ev.provider_refused({"notes": ["The assistant is temporarily unavailable. Please try again in a few minutes."]})
     assert not ev.provider_refused({"notes": []})
     assert not ev.provider_refused({"notes": ["HTTP 429: Daily chat limit"]})
+
+
+def test_hinglish_scenarios_are_in_the_eval_and_have_expectations():
+    hinglish = [i for i in ev.EXTRA_INTENTS if 110 <= i["id"] <= 118]
+    assert len(hinglish) == 9
+    assert all(i["expect"] for i in hinglish)
+    assert any(any("\u0900" <= ch <= "\u097f" for ch in i["text"]) for i in hinglish)  # one in Devanagari
