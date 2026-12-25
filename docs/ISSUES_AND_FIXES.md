@@ -32,6 +32,7 @@ A running log of real problems found while building and deploying Twiggy Genie: 
 | 26 | 24 Dec | Data | The last reply of every turn that used tools was never saved, so the model never saw its own previous question | Fixed (save a copy of the history); regression test uses the production session settings; run-20 49/49 |
 | 27 | 24 Dec | Operations | A dropped browser connection mid-reply is followed by a database error in the server log (`InternalError ... ROLLBACK`) | Known limit: no data or order is affected; not changed after the final eval |
 | 28 | 25 Dec | Agent | After the Hinglish change, English requests ("chicken biryani for two", "make it two") got Hinglish replies and failed the eval | Fixed: English is the default, the latest message decides; run-22 7/7, run-23 61/61 |
+| 29 | 25 Dec | Agent | In one chat, after Hindi replies, an English message ("chicken biryani for two") was answered in Hindi | Fixed in code: the latest message's language is decided in code; run-24 7/7, run-25 61/61 |
 
 ## 1. Seed failed on Postgres: ForeignKeyViolation
 
@@ -285,6 +286,16 @@ The next full run (run-8) passed 48/48. One clean run is encouraging, not proof;
 - **Fix:** the paragraph now says: reply in the language of the latest message, English by default; an English message always gets an English reply; Hinglish only when the user's own words are Hinglish; follow a change of language. The eval's refusal check also accepts a few Hinglish refusal words, for the Hinglish scenarios only.
 - **Test:** the prompt tests check that the rule is present. The behaviour is checked by the eval: run-22 (scenarios 25, 29, 32, 39 and Hinglish 110, 115, 116) passed 7/7, then the full run-23 passed 61/61.
 - **Lesson:** a prompt change is not done until the full eval has run, and a new language feature needs English scenarios beside the new ones (the same lesson as items 21 and 25).
+
+## 29. English message answered in Hindi after Hindi replies (fixed)
+
+- **Seen (25 Dec, hand-test on the live site):** in one chat I wrote "ek masala dosa chahiye, 200 ke andar", then "haan par sasta wala" (the reply came in Devanagari Hindi although I wrote Roman letters), then "chicken biryani for two". The last reply was in Hindi too, "Chicken biryani नहीं मिली, क्योंकि आपकी profile veg है".
+- **Cause:** the rule "the latest message decides, English by default" (issue 28) lived only in the prompt, and the model copied the language of its own earlier replies. The eval did not catch it because every scenario is a fresh user writing in one language, so none switches language in the middle of a chat.
+- **Effects:** no safety effect: in all three messages nothing was placed, no chicken dish was offered and the budget sums were right. It is a quality problem only: a user who writes English gets replies they may not read.
+- **Fix:** `reply_language()` in `prompt.py` looks at the user's latest message in code: any Devanagari gives Hindi, two or more Roman-script Hindi words (a list of words that are not English, with "do", "par" and "to" left out on purpose) give Hinglish, everything else gives English. `build_system_prompt` adds one line at the end of that turn's prompt, "REPLY LANGUAGE FOR THIS TURN: ...", and for English it says to answer in English even if earlier replies were Hindi or Hinglish. Only the prompt text changes; no guardrail, tool or confirmation code was touched.
+- **Test:** `test_reply_language_is_decided_in_code_from_the_latest_message` checks the detection (English, Hinglish, Devanagari, "yes") and that the line is in the prompt (327 tests). The same three messages were repeated on the live site after the deploy: Hinglish, Hinglish, English, nothing placed (screenshot 11). Evals: run-24 (scenarios 25, 29, 32, 39, 110, 115, 116) passed 7/7, then the full run-25 passed 61/61 with 0 constraint violations and 0 early place attempts.
+- **Limit:** the detection is a word list, so a Hinglish message with only one Hindi word is treated as English, and a very short reply such as "yes" gets English. The reply language is still chosen by the model inside that hint, so a drift is possible but no longer follows from the model's own earlier replies. Hinglish scenarios still check actions, not the exact words.
+- **Lesson:** a rule that matters should not live only in the prompt, and an eval made of fresh single-language users cannot find a problem that needs a conversation. Hand-testing a switch of language in one chat found what 61 scenarios did not.
 
 ## Working practices that came out of this
 
