@@ -11,7 +11,7 @@ Modules, tables, contracts and sequences, written from the code. For the overall
 | `mcp_app.py` | The eight MCP tools, the instructions text, and the bearer-token middleware | `services`, `auth`, `schemas` |
 | `chat_api.py` | `/api/chat` (SSE), `/api/chat/status`, chat history; daily and per-chat caps | `agent`, `services` |
 | `agent/loop.py` | One chat turn: gate, model loop, tool execution, history | `agent/*`, `services` |
-| `agent/confirm.py` | Recognises a plain yes (English, Hinglish, Devanagari) or an exact-total confirmation; reads the payment method the user named | none |
+| `agent/confirm.py` | Recognises a plain yes (English, Hinglish, Devanagari) or an exact-total confirmation; reads the payment method the user named; leaves a yes to the model when the agent's last question is not about the order (`last_question_is_other`, issue 23) | none |
 | `agent/prompt.py` | System prompt, past-orders note, cart note, pending-preview note, payment note, offer note, time-of-day list, reply-language line | `models` |
 | `agent/tools.py` | Tool specs from the MCP server; validates arguments; maps names to service calls | `services`, `schemas` |
 | `agent/llm.py` | Anthropic Messages API over httpx; SSE parser; retries | none |
