@@ -318,3 +318,10 @@ def test_the_prompt_carries_the_time_of_day_list_only_when_there_is_one(chat):
     assert "Never add one to the cart" in p and "changes no rule" in p
     assert "TIME OF DAY" not in build_system_prompt(u, {})
     assert "TIME OF DAY" not in build_system_prompt(u, {}, now={"period": "lunch", "time_ist": "13:05", "suggestions": []})
+
+
+def test_prompt_tells_the_model_a_hidden_dish_exists(chat):
+    from app.agent.prompt import build_system_prompt
+    u, _ = chat
+    p = build_system_prompt(u, {})
+    assert "hidden_for_your_profile" in p and "never that it is not on Twiggy" in p

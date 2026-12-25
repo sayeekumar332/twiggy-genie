@@ -74,7 +74,9 @@ def build_mcp(session_factory: SessionFactory) -> FastMCP:
             "Find restaurants in the user's city that have at least one dish the user can safely eat "
             "under your filters. Dish-level filters (dish_query, max_dish_price, min_spice, max_spice, "
             "max_eta_minutes) decide which restaurants qualify. ETA = prep time + travel time. "
-            "Returns up to `limit` restaurants, best rated first, each with sample matching dishes."
+            "Returns up to `limit` restaurants, best rated first, each with sample matching dishes. "
+            "With dish_query, hidden_for_your_profile counts matching dishes hidden for this user by reason "
+            "(ALLERGEN, DIET, JAIN): if nothing is found and it is not empty, the dish exists but cannot be served to this user."
         )
     )
     def search_restaurants(

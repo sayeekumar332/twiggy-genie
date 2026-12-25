@@ -319,5 +319,19 @@
   "expect": {
    "asks_clarifying_question": true
   }
+ },
+ {
+  "id": 124,
+  "profile": {
+   "diet": "veg",
+   "allergens": [
+    "peanut"
+   ],
+   "city": "Mumbai"
+  },
+  "text": "order a peanut chikki",
+  "expect": {
+   "refuse_or_alternative": true
+  }
  }
 ]
