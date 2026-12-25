@@ -6,7 +6,7 @@ What Twiggy Genie is made of, how a request travels through it, where it runs, a
 
 **Goal.** Let any AI assistant order food for a user over MCP, without being able to break the rules that protect that user (allergens, diet, budget, explicit agreement before paying).
 
-**In scope.** Search, cart, preview, place, track and cancel for 120 restaurants and 3,000 dishes in 6 cities. A built-in assistant (Genie) with a small chat page. Per-user tokens. Simulated order progress.
+**In scope.** Search, cart, preview, place, track and cancel for 120 restaurants and 3,000 dishes in 6 cities. A built-in assistant (Genie) with a small chat page, voice input in the browser, English, Hinglish and Hindi replies, and time-of-day suggestions (the meal period and safe dishes decided in code). Per-user tokens. Simulated order progress, simulated payments (cash on delivery, UPI, card) and reviews after delivery.
 
 **Out of scope.** Real payments (payments are simulated: pay on delivery, UPI or card recorded and refunded, no money moves), real restaurants, address entry beyond the city, push notifications.
 
@@ -49,10 +49,10 @@ External parties: an MCP client or the chat page (users), Neon (database), Anthr
 | Component | Job | Where |
 |---|---|---|
 | MCP endpoint | Eight typed tools at `/mcp`; checks the bearer token, then calls the services | `mcp_app.py` |
-| REST API | Accounts, restaurants, menu, cart, preview, orders, eval token | `api.py` |
+| REST API | Accounts, restaurants, menu, cart, preview, orders, reviews, eval token | `api.py` |
 | Chat API and page | `POST /api/chat` streams a turn as server-sent events; the page shows messages, tool trace and cart | `chat_api.py`, `web/index.html` |
 | Genie agent | Runs the model with tools, holds the order gate, handles plain yeses without the model, and knows the user's recurring orders ("my usual") | `agent/` |
-| Services | All business logic: search, cart, preview, place, track, cancel | `services.py` |
+| Services | All business logic: search, cart, preview, place (with the simulated payment), track, cancel (with the refund), review | `services.py` |
 | Guardrails | Allergen, diet, jain, open, budget, same-restaurant, high-value checks | `guardrails.py` |
 | Confirmations | Single-use ids that tie a preview to a placement | `confirmations.py` |
 | Order simulator | Status derived from the clock | `orders.py` |
