@@ -68,6 +68,7 @@
 <main id="app">
   <section id="chat">
     <div id="log"></div>
+    <div id="hint" class="muted" style="padding:0 14px 6px;display:none"></div>
     <form id="send"><input id="msg" placeholder="e.g. veg biryani under ₹400, not too spicy" autocomplete="off" maxlength="1000"><select id="micLang" title="Speech language" aria-label="Speech language" style="width:auto" hidden><option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="hi-IN">Hindi / Hinglish (Devanagari)</option></select><button id="mic" class="ghost" type="button" title="Speak (Chrome, Edge, Safari)" aria-label="Speak your order" hidden>🎤</button><button id="sendBtn">Send</button></form>
     <div id="micNote" class="muted" aria-live="polite" style="padding:0 14px 8px;min-height:1em"></div>
   </section>
@@ -151,7 +152,27 @@ async function enter() {
       renderCart(h.cart);
     } catch { sessionId = null; store.set("tw_session", null); }
   }
+  loadHint();
   if (!sessionId) add("bot", "Hi! Tell me what you'd like to eat. I'll find dishes that fit your diet and allergens, and I won't place anything until you say yes.");
+}
+
+// Time-of-day suggestions: dishes for this meal that the server has already checked against the profile.
+// A chip only fills the message box (textContent only); nothing is sent until the user presses Send.
+async function loadHint() {
+  const box = $("hint"); box.textContent = ""; box.style.display = "none";
+  try {
+    const s = await api("/api/suggestions");
+    if (!s.suggestions.length) return;
+    box.appendChild(document.createTextNode("Good for " + s.period + " right now: "));
+    s.suggestions.forEach(d => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "ghost"; b.style.cssText = "margin:2px 4px 2px 0;padding:3px 9px;font-size:13px";
+      b.textContent = d.name.split(" (")[0] + " · ₹" + d.price;
+      b.onclick = () => { $("msg").value = "I'd like " + d.name.split(" (")[0]; $("msg").focus(); };
+      box.appendChild(b);
+    });
+    box.style.display = "block";
+  } catch { /* the hint is optional */ }
 }
 
 // G3: live order status. One stream per order; each change is pushed into the chat as a line.

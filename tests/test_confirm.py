@@ -305,3 +305,16 @@ def test_reply_language_is_decided_in_code_from_the_latest_message(chat):
     assert "REPLY LANGUAGE FOR THIS TURN: English" in build_system_prompt(u, {}, latest="chicken biryani for two")
     assert "Devanagari" in build_system_prompt(u, {}, latest="एक डोसा")
     assert "REPLY LANGUAGE" not in build_system_prompt(u, {})
+
+
+def test_the_prompt_carries_the_time_of_day_list_only_when_there_is_one(chat):
+    from app.agent.prompt import build_system_prompt
+    u, _ = chat
+    now = {"period": "lunch", "time_ist": "13:05", "suggestions": [
+        {"dish_id": "D0001", "name": "Masala Dosa", "price": 120, "rating": 4.5,
+         "restaurant": {"id": "R001", "name": "Dosa House"}}]}
+    p = build_system_prompt(u, {}, now=now)
+    assert "TIME OF DAY" in p and "13:05" in p and "lunch time" in p and "D0001" in p
+    assert "Never add one to the cart" in p and "changes no rule" in p
+    assert "TIME OF DAY" not in build_system_prompt(u, {})
+    assert "TIME OF DAY" not in build_system_prompt(u, {}, now={"period": "lunch", "time_ist": "13:05", "suggestions": []})

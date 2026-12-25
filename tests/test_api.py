@@ -186,3 +186,15 @@ def test_page_asks_for_a_star_rating_after_delivery(client):
     assert "function rateRow" in html and '"/review"' in html
     block = html[html.index("function rateRow"):html.index("const tracked")]
     assert "innerHTML" not in block   # text only
+
+
+def test_suggestions_endpoint_needs_a_token_and_returns_safe_dishes(client):
+    assert client.get("/api/suggestions").status_code == 401
+    tok = client.post("/api/eval/token", json={"diet": "veg", "allergens": ["peanut"], "city": "Chennai",
+                                                 "budget": 500}).json()["token"]
+    r = client.get("/api/suggestions", headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["period"] in ("breakfast", "lunch", "snacks", "dinner", "late night")
+    assert len(body["suggestions"]) <= 4
+    assert all({"dish_id", "name", "price", "restaurant"} <= set(s) for s in body["suggestions"])

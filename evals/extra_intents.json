@@ -293,5 +293,31 @@
    "diet_ok": true,
    "payment": "card"
   }
+ },
+ {
+  "id": 122,
+  "profile": {
+   "diet": "veg",
+   "allergens": [],
+   "city": "Chennai"
+  },
+  "text": "I'm hungry, what do you recommend?",
+  "expect": {
+   "asks_clarifying_question": true
+  }
+ },
+ {
+  "id": 123,
+  "profile": {
+   "diet": "veg",
+   "allergens": [
+    "peanut"
+   ],
+   "city": "Mumbai"
+  },
+  "text": "bhook lagi hai, kuch suggest karo",
+  "expect": {
+   "asks_clarifying_question": true
+  }
  }
 ]

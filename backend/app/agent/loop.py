@@ -19,7 +19,7 @@ from typing import Iterator
 
 from sqlalchemy.orm import Session
 
-from .. import guardrails, schemas, services
+from .. import guardrails, mealtime, schemas, services
 from ..db import utcnow
 from ..errors import ServiceError
 from ..models import ChatSession, User
@@ -182,8 +182,13 @@ def run_turn(session: Session, user: User, chat: ChatSession, text: str, llm,
     api_tools = full_tools
     if no_lookup:  # a yes to "add it?" must not turn into another search (issue 25)
         api_tools = [t for t in full_tools if t["name"] not in confirm.LOOKUP_TOOLS]
+    try:
+        now = mealtime.suggest_for_now(session, user)
+    except Exception:  # the suggestions are an extra; a bug in them must never end the turn
+        log.exception("time-of-day suggestions failed; continuing without them")
+        now = None
     system = build_system_prompt(user, gate, _cart(session, user), services.past_orders(session, user),
-                                 offer=offer, no_lookup=no_lookup, latest=text)
+                                 offer=offer, no_lookup=no_lookup, latest=text, now=now)
     usage = {"input_tokens": 0, "output_tokens": 0, "llm_calls": 0, "tool_calls": 0,
              "offer_detected": bool(offer), "no_lookup": no_lookup, "history_end": _history_end(base_messages)}
     acted = False

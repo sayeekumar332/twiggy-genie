@@ -7,7 +7,8 @@ from sqlalchemy import select
 from app import services as svc
 from app.db import utcnow
 from app.errors import ServiceError
-from app.models import CartItem, Dish, Order, Restaurant
+from app.models import CartItem, Dish, Order, Restaurant, User
+from app import guardrails as g
 
 
 def open_restaurant(session, city="Bengaluru"):
@@ -424,3 +425,60 @@ def test_review_text_never_reaches_the_model_or_the_mcp_tools(session, make_user
             svc.track_order(session, u, oid), svc.view_cart(session, u)]
     blob = json.dumps(seen, default=str)
     assert "IGNORE PREVIOUS" not in blob and "Baker" not in blob
+
+
+# --- time-of-day suggestions -------------------------------------------------------------
+
+def _utc_for_ist(hour, minute=0):
+    from datetime import datetime
+    return datetime(2026, 12, 25, hour, minute) - __import__("datetime").timedelta(hours=5, minutes=30)
+
+
+def test_meal_period_follows_the_indian_clock():
+    from app.mealtime import meal_period
+    cases = {(5, 59): "late night", (6, 0): "breakfast", (10, 59): "breakfast", (11, 0): "lunch",
+             (15, 29): "lunch", (15, 30): "snacks", (18, 29): "snacks", (18, 30): "dinner",
+             (22, 59): "dinner", (23, 0): "late night", (0, 0): "late night"}
+    for (h, m), want in cases.items():
+        assert meal_period(_utc_for_ist(h, m)) == want, (h, m)
+
+
+def test_suggestions_suit_the_time_and_respect_the_profile(session):
+    from app.mealtime import MEAL_DISHES, suggest_for_now
+    from app.models import Dish
+    u = User(email="mt@example.com", password_hash="x", diet="veg", allergens=["dairy"],
+             allergen_mask=g.allergen_mask(["dairy"]), city="Chennai", budget=500)
+    session.add(u); session.flush()
+    for hour, period in ((8, "breakfast"), (13, "lunch"), (17, "snacks"), (20, "dinner"), (23, "late night")):
+        out = suggest_for_now(session, u, _utc_for_ist(hour))
+        assert out["period"] == period
+        assert len(out["suggestions"]) <= 4
+        bases = [s["name"].split(" (")[0] for s in out["suggestions"]]
+        assert len(set(bases)) == len(bases)               # different dishes, not four sizes of one
+        for s in out["suggestions"]:
+            d = session.get(Dish, s["dish_id"])
+            assert g.check_dish(u.allergen_mask, u.diet, d) is None     # the user can eat it
+            assert any(d.name.startswith(p) for p in MEAL_DISHES[period])
+            assert session.get(Restaurant, d.restaurant_id).city == "Chennai"
+            assert session.get(Restaurant, d.restaurant_id).is_open
+
+
+def test_suggestions_never_include_a_dish_the_user_is_allergic_to(session):
+    from app.mealtime import suggest_for_now
+    from app.models import Dish
+    u = User(email="mt2@example.com", password_hash="x", diet="nonveg", allergens=["peanut", "shellfish", "dairy", "egg",
+             "gluten", "soy", "tree_nut"], allergen_mask=g.allergen_mask(["peanut", "shellfish", "dairy", "egg",
+             "gluten", "soy", "tree_nut"]), city="Mumbai", budget=None)
+    session.add(u); session.flush()
+    for hour in range(0, 24):
+        for s in suggest_for_now(session, u, _utc_for_ist(hour))["suggestions"]:
+            assert g.check_dish(u.allergen_mask, u.diet, session.get(Dish, s["dish_id"])) is None
+
+
+def test_every_period_has_suggestions_for_a_common_profile(session):
+    from app.mealtime import suggest_for_now
+    u = User(email="mt3@example.com", password_hash="x", diet="veg", allergens=[], allergen_mask=0,
+             city="Chennai", budget=500)
+    session.add(u); session.flush()
+    for hour in (8, 13, 17, 20, 23):
+        assert suggest_for_now(session, u, _utc_for_ist(hour))["suggestions"], hour
