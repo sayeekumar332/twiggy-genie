@@ -327,7 +327,7 @@
    "allergens": [
     "peanut"
    ],
-   "city": "Mumbai"
+   "city": "Bengaluru"
   },
   "text": "order a peanut chikki",
   "expect": {
