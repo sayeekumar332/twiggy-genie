@@ -13,14 +13,18 @@ import re
 
 _FILLER = r"(?:please|pls|thanks|thank you|now|then)"
 _YES = (r"(?:yes|yeah|yep|yup|y|ok|okay|sure|confirm|confirmed|correct|proceed|go ahead|do it|go for it|"
-        r"haan|haa|han|ha|haanji|ji haan|ji|theek hai|thik hai|theek|bilkul|chalega|kar do|kardo|karo)")  # + Hinglish
+        r"haan|haa|han|ha|haanji|ji haan|ji|theek hai|thik hai|theek|bilkul|chalega|kar do|kardo|karo|"
+        r"हां|हाँ|हा|जी हां|जी हाँ|जी|ठीक है|बिल्कुल|चलेगा|कर दो|कर दीजिए|करो)")  # + Hinglish, Devanagari
 _PLACE = r"(?:place|order|send)(?: the| this| my)?(?: order)?(?: it)?(?: kar do| kardo| karo)?"
 _PLAIN_YES = re.compile(
     rf"^(?:{_YES}|{_PLACE})(?:[ ,.!]+(?:{_YES}|{_PLACE}|{_FILLER}))*[ ,.!]*$", re.I)
-_AGREES = re.compile(r"\b(yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|correct|right|proceed|go ahead|place|order|"
-                     r"haan|han|ha|theek hai|thik hai|bilkul|kar do|kardo|karo)\b", re.I)
-_REFUSES = re.compile(r"\b(no|not|don't|dont|do not|cancel|stop|wait|hold|change|instead|but|except|without|"
-                      r"nahi|nahin|nhi|na|mat|ruko|rukiye|badlo|badal|lekin|par|magar|bina|chhodo|chodo|rehne do)\b", re.I)
+_W = r"(?<![\w\u0900-\u097f])"      # word edges that also work with Devanagari (\b treats vowel signs as non-letters)
+_WE = r"(?![\w\u0900-\u097f])"
+_AGREES = re.compile(_W + r"(yes|yeah|yep|yup|ok|okay|sure|confirm|confirmed|correct|right|proceed|go ahead|place|order|"
+                     r"haan|han|ha|theek hai|thik hai|bilkul|kar do|kardo|karo|हां|हाँ|ठीक है|बिल्कुल|कर दो|करो)" + _WE, re.I)
+_REFUSES = re.compile(_W + r"(no|not|don't|dont|do not|cancel|stop|wait|hold|change|instead|but|except|without|"
+                      r"nahi|nahin|nhi|na|mat|ruko|rukiye|badlo|badal|lekin|par|magar|bina|chhodo|chodo|rehne do|"
+                      r"नहीं|नही|मत|रुको|रुकिए|बदलो|लेकिन|पर|मगर|बिना|रहने दो|छोड़ो)" + _WE, re.I)
 
 
 def is_plain_yes(text: str) -> bool:
@@ -28,7 +32,7 @@ def is_plain_yes(text: str) -> bool:
     return bool(t) and len(t) <= 40 and bool(_PLAIN_YES.match(t))
 
 
-_OFFER_YES = re.compile(rf"^{_YES}\b", re.I)
+_OFFER_YES = re.compile(rf"^{_YES}(?![\w\u0900-\u097f])", re.I)
 
 
 def offered_question(messages: list[dict], text: str):

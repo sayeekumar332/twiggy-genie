@@ -68,7 +68,7 @@
 <main id="app">
   <section id="chat">
     <div id="log"></div>
-    <form id="send"><input id="msg" placeholder="e.g. veg biryani under ₹400, not too spicy" autocomplete="off" maxlength="1000"><select id="micLang" title="Speech language" aria-label="Speech language" style="width:auto" hidden><option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="hi-IN">Hindi</option></select><button id="mic" class="ghost" type="button" title="Speak (Chrome, Edge, Safari)" aria-label="Speak your order" hidden>🎤</button><button id="sendBtn">Send</button></form>
+    <form id="send"><input id="msg" placeholder="e.g. veg biryani under ₹400, not too spicy" autocomplete="off" maxlength="1000"><select id="micLang" title="Speech language" aria-label="Speech language" style="width:auto" hidden><option value="en-IN">English (India)</option><option value="en-US">English (US)</option><option value="hi-IN">Hindi / Hinglish (Devanagari)</option></select><button id="mic" class="ghost" type="button" title="Speak (Chrome, Edge, Safari)" aria-label="Speak your order" hidden>🎤</button><button id="sendBtn">Send</button></form>
     <div id="micNote" class="muted" aria-live="polite" style="padding:0 14px 8px;min-height:1em"></div>
   </section>
   <aside id="side">
@@ -235,7 +235,7 @@ if (token) enter().catch(() => { token = null; store.set("tw_token", null); });
     const base = $("msg").value ? $("msg").value.trim() + " " : "";
     mic.classList.add("on"); note.textContent = "Listening… say your whole order, then click the mic again to stop. Check the text, fix it if needed, and press Send.";
     rec.onresult = ev => {
-      let t = ""; for (const r of ev.results) t += r[0].transcript;
+      let t = ""; for (const r of ev.results) t += (t ? " " : "") + r[0].transcript.trim();
       $("msg").value = (base + t).slice(0, 1000);
     };
     rec.onerror = ev => { note.textContent = ev.error === "not-allowed" ? "Microphone is blocked for this site. Allow it in the browser, or type." : "Could not hear that (" + ev.error + "). Try again or type."; };
