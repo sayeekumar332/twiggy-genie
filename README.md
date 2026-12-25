@@ -30,6 +30,10 @@ Any MCP client can search restaurants, build a cart, preview an order, place it,
 | Restaurant reviews: after an order is delivered its owner can rate it 1 to 5 with an optional comment (`POST /api/orders/{id}/review`, one per order); `GET /api/restaurants/{id}/reviews` gives the average, the count and the comments; the chat page shows star buttons when an order is delivered. Comments are user-written text, so they never reach the model or the MCP tools (same rule as restaurant descriptions) | Done; REST and page only, by design |
 | Not done | Real payments (payments are simulated) |
 
+## Screenshots
+
+Real screenshots of the live app, with the tool trace open (English and Hindi orders, an honest refusal, cancel, voice input), and a caption for each, are in [`docs/screenshots/`](docs/screenshots/README.md). Two of them show bugs that were fixed afterwards, and say so.
+
 ## Eval results
 
 `python evals/run_evals.py --out evals/results/run-N` runs the 40 dataset intents plus 21 extra scenarios (an order of 10 biryanis above ₹2,000, four restaurants with planted instructions, two budget traps, one allergen trap, one where the user accepts an offer the agent made, nine in Hinglish and Hindi, and three that check the simulated payment method) through the live `/api/chat`, each as a fresh throwaway user, and scores the actions taken (tool calls, cart, orders), not the wording. The judge reads `data/dishes.json` and applies its own allergen and diet rules, independent of the app's guardrail code.
