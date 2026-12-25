@@ -7,6 +7,7 @@ called here, so no front end (REST, MCP, agent) can bypass them.
 from __future__ import annotations
 
 import heapq
+import re
 import secrets
 from collections import Counter, defaultdict
 from datetime import datetime
@@ -20,7 +21,7 @@ from .confirmations import consume_confirmation, create_confirmation
 from .db import utcnow
 from .errors import ServiceError
 from .geo import haversine_km, travel_minutes
-from .models import CartItem, Dish, Order, Payment, Restaurant, User
+from .models import CartItem, Dish, Order, Payment, Restaurant, Review, User
 from .orders import CANCELLABLE, minutes_remaining, order_status, timeline
 
 MAX_QTY_PER_ITEM = 20
@@ -486,3 +487,41 @@ def cancel_order(session: Session, user: User, order_id: str) -> dict:
             payment.status = "NOT_CHARGED"
         session.flush()
     return _order_view(order, session.get(Restaurant, order.restaurant_id), payment=session.get(Payment, order.id))
+
+
+# --- reviews: written by users, shown by the REST API and the page, never given to the model ----------
+
+MAX_COMMENT = 300
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def review_order(session: Session, user: User, order_id: str, rating: int, comment: str = "") -> dict:
+    """One review per delivered order, by the order's owner. Someone else's order is reported as missing."""
+    order = _get_order(session, user, order_id)
+    if not isinstance(rating, int) or isinstance(rating, bool) or not 1 <= rating <= 5:
+        raise ServiceError("INVALID_RATING", "The rating must be a whole number from 1 to 5.")
+    status = order_status(order, utcnow())
+    if status != "DELIVERED":
+        raise ServiceError("REVIEW_NOT_ALLOWED", f"Only a delivered order can be reviewed; this one is {status}.",
+                           {"status": status})
+    if session.scalar(select(Review.id).where(Review.order_id == order.id)) is not None:
+        raise ServiceError("ALREADY_REVIEWED", "This order already has a review.")
+    text = " ".join(_CONTROL.sub(" ", comment or "").split())[:MAX_COMMENT]
+    review = Review(id="rev_" + secrets.token_urlsafe(9), order_id=order.id, user_id=user.id,
+                    restaurant_id=order.restaurant_id, rating=rating, comment=text, created_at=utcnow())
+    session.add(review)
+    session.flush()
+    return {"review_id": review.id, "order_id": order.id, "restaurant_id": order.restaurant_id,
+            "rating": rating, "comment": text}
+
+
+def restaurant_reviews(session: Session, restaurant_id: str, limit: int = 20) -> dict:
+    if session.get(Restaurant, restaurant_id) is None:
+        raise ServiceError("NOT_FOUND", f"Restaurant {restaurant_id} not found.")
+    count, avg = session.execute(
+        select(func.count(Review.id), func.avg(Review.rating)).where(Review.restaurant_id == restaurant_id)).one()
+    rows = session.scalars(select(Review).where(Review.restaurant_id == restaurant_id)
+                           .order_by(Review.created_at.desc()).limit(max(1, min(limit, 50)))).all()
+    return {"restaurant_id": restaurant_id, "count": count, "average": round(float(avg), 2) if count else None,
+            "reviews": [{"rating": r.rating, "comment": r.comment, "created_at": r.created_at.isoformat() + "Z"}
+                        for r in rows]}

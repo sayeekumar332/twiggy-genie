@@ -157,6 +157,23 @@ async function enter() {
 // G3: live order status. One stream per order; each change is pushed into the chat as a line.
 const LABEL = { PLACED: "🧾 Order placed", ACCEPTED: "✅ The restaurant accepted it", PREPARING: "🍳 Being prepared",
   OUT_FOR_DELIVERY: "🛵 Out for delivery", DELIVERED: "🎉 Delivered", CANCELLED: "❌ Cancelled" };
+// After delivery: five star buttons. The rating goes to POST /api/orders/{id}/review; shown with textContent only.
+function rateRow(orderId, restaurant) {
+  const d = add("bot status", "Rate " + restaurant + ": ");
+  for (let n = 1; n <= 5; n++) {
+    const b = document.createElement("button"); b.type = "button"; b.className = "ghost"; b.textContent = n + "★"; b.style.marginRight = "4px";
+    b.onclick = async () => {
+      d.querySelectorAll("button").forEach(x => x.disabled = true);
+      try {
+        const r = await fetch("/api/orders/" + orderId + "/review", { method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ rating: n }) });
+        const j = await r.json();
+        d.textContent = r.ok ? "Thanks, you rated " + restaurant + " " + n + "★." : "Could not save the rating: " + ((j.error && j.error.message) || r.status);
+      } catch (e) { d.textContent = "Could not save the rating."; }
+    };
+    d.appendChild(b);
+  }
+}
 const tracked = new Set();
 async function trackOrder(orderId) {
   if (tracked.has(orderId)) return; tracked.add(orderId);
@@ -175,6 +192,7 @@ async function trackOrder(orderId) {
         if (ev.type === "status") {
           const eta = ev.eta_minutes_remaining != null && ev.status !== "DELIVERED" ? " · about " + ev.eta_minutes_remaining + " min left" : "";
           add("bot status", (LABEL[ev.status] || ev.status) + " · " + ev.restaurant + " · " + ev.order_id + eta);
+          if (ev.status === "DELIVERED") rateRow(ev.order_id, ev.restaurant);
         }
       }
     }
