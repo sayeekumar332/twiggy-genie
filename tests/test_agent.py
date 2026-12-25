@@ -580,3 +580,10 @@ def test_the_system_prompt_tells_the_model_about_hinglish_and_keeps_the_rules(se
     from app.agent.prompt import SYSTEM_PROMPT
     assert "Hinglish" in SYSTEM_PROMPT and "ke andar" in SYSTEM_PROMPT
     assert "nothing is ordered without a clear yes" in SYSTEM_PROMPT
+
+
+def test_the_prompt_makes_english_the_default_and_follows_the_latest_message(session):
+    from app.agent.prompt import SYSTEM_PROMPT
+    assert "English is the default" in SYSTEM_PROMPT
+    assert "always gets an English reply" in SYSTEM_PROMPT
+    assert "follow the latest one" in SYSTEM_PROMPT
